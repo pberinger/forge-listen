@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import Image from "next/image";
+import { useEffect, useMemo, useRef, useState } from "react";
 import schedule from "../data/forge-listening-guide-2026.json";
 
 type ScheduleDay = {
@@ -15,6 +16,10 @@ type ScheduleDay = {
 };
 
 const days = schedule as ScheduleDay[];
+
+const PLAYBACK_RATE_KEY = "forge-playback-rate";
+const COMPLETION_KEY = "forge-completion-map";
+const LAST_COMPLETED_DAY_KEY = "forge-last-completed-day";
 
 function formatDisplayDate(dateValue: string) {
   return new Intl.DateTimeFormat("en-US", {
@@ -38,6 +43,18 @@ function audioUrl(passage: string) {
   return `/api/audio?q=${encodeURIComponent(passage)}`;
 }
 
+function formatTime(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
+  const totalSeconds = Math.floor(seconds);
+  const minutes = Math.floor(totalSeconds / 60);
+  const remainder = totalSeconds % 60;
+  return `${minutes}:${String(remainder).padStart(2, "0")}`;
+}
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(Math.max(value, min), max);
+}
+
 export default function Home() {
   const initialIndex = useMemo(() => {
     const todayIndex = days.findIndex((entry) => entry.date === localDateKey());
@@ -45,6 +62,7 @@ export default function Home() {
   }, []);
 
   const audioRef = useRef<HTMLAudioElement>(null);
+
   const [selectedIndex, setSelectedIndex] = useState(initialIndex);
   const [currentPassageIndex, setCurrentPassageIndex] = useState<number | null>(
     null,
@@ -53,6 +71,35 @@ export default function Home() {
   const [isLoading, setIsLoading] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [errorMessage, setErrorMessage] = useState("");
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [completionMap, setCompletionMap] = useState<Record<string, number[]>>(
+    {},
+  );
+  const [lastCompletedDay, setLastCompletedDay] = useState<string | null>(null);
+
+  useEffect(() => {
+    const savedRate = window.localStorage.getItem(PLAYBACK_RATE_KEY);
+    if (savedRate) {
+      const parsed = Number(savedRate);
+      if (!Number.isNaN(parsed)) setPlaybackRate(parsed);
+    }
+
+    const savedCompletionMap = window.localStorage.getItem(COMPLETION_KEY);
+    if (savedCompletionMap) {
+      try {
+        const parsed = JSON.parse(savedCompletionMap) as Record<string, number[]>;
+        setCompletionMap(parsed);
+      } catch {
+        // Ignore malformed stored data
+      }
+    }
+
+    const savedLastCompletedDay = window.localStorage.getItem(
+      LAST_COMPLETED_DAY_KEY,
+    );
+    if (savedLastCompletedDay) setLastCompletedDay(savedLastCompletedDay);
+  }, []);
 
   const selectedDay = days[selectedIndex];
   const readings = [
@@ -61,8 +108,48 @@ export default function Home() {
     selectedDay.reading_3,
   ].filter(Boolean);
 
+  const completedPassages = completionMap[selectedDay.date] ?? [];
   const currentPassage =
     currentPassageIndex === null ? null : readings[currentPassageIndex];
+  const currentPassageProgress =
+    duration > 0 ? (currentTime / duration) * 100 : 0;
+  const dailyProgress =
+    readings.length > 0
+      ? (completedPassages.length / readings.length) * 100
+      : 0;
+  const isSelectedDayComplete =
+    readings.length > 0 && completedPassages.length >= readings.length;
+
+  function persistPlaybackRate(rate: number) {
+    setPlaybackRate(rate);
+    window.localStorage.setItem(PLAYBACK_RATE_KEY, String(rate));
+  }
+
+  function persistCompletion(
+    date: string,
+    completedIndexes: number[],
+    totalReadings: number,
+  ) {
+    const nextMap = {
+      ...completionMap,
+      [date]: completedIndexes,
+    };
+    setCompletionMap(nextMap);
+    window.localStorage.setItem(COMPLETION_KEY, JSON.stringify(nextMap));
+
+    if (completedIndexes.length >= totalReadings) {
+      setLastCompletedDay(date);
+      window.localStorage.setItem(LAST_COMPLETED_DAY_KEY, date);
+    }
+  }
+
+  function markPassageCompleted(index: number) {
+    const existing = completionMap[selectedDay.date] ?? [];
+    if (existing.includes(index)) return;
+
+    const nextIndexes = [...existing, index].sort((a, b) => a - b);
+    persistCompletion(selectedDay.date, nextIndexes, readings.length);
+  }
 
   function resetPlayer() {
     const audio = audioRef.current;
@@ -77,6 +164,8 @@ export default function Home() {
     setIsPlaying(false);
     setIsLoading(false);
     setErrorMessage("");
+    setCurrentTime(0);
+    setDuration(0);
   }
 
   function moveDay(amount: number) {
@@ -94,6 +183,8 @@ export default function Home() {
 
     setErrorMessage("");
     setCurrentPassageIndex(index);
+    setCurrentTime(0);
+    setDuration(0);
     setIsLoading(true);
 
     audio.src = audioUrl(passage);
@@ -138,24 +229,60 @@ export default function Home() {
   }
 
   async function handleEnded() {
-    if (
-      currentPassageIndex !== null &&
-      currentPassageIndex < readings.length - 1
-    ) {
+    if (currentPassageIndex === null) return;
+
+    markPassageCompleted(currentPassageIndex);
+
+    if (currentPassageIndex < readings.length - 1) {
       await startPassage(currentPassageIndex + 1);
       return;
     }
 
     setIsPlaying(false);
     setIsLoading(false);
+    setCurrentTime(duration);
   }
 
   function changePlaybackRate(rate: number) {
-    setPlaybackRate(rate);
+    persistPlaybackRate(rate);
 
     if (audioRef.current) {
       audioRef.current.playbackRate = rate;
     }
+  }
+
+  function jumpToLastCompletedDay() {
+    if (!lastCompletedDay) return;
+
+    const targetIndex = days.findIndex((entry) => entry.date === lastCompletedDay);
+    if (targetIndex >= 0) {
+      resetPlayer();
+      setSelectedIndex(targetIndex);
+    }
+  }
+
+  function seekBy(seconds: number) {
+    const audio = audioRef.current;
+    if (!audio || !Number.isFinite(audio.duration)) return;
+    audio.currentTime = clamp(audio.currentTime + seconds, 0, audio.duration);
+  }
+
+  function playPreviousPassage() {
+    if (currentPassageIndex === null) return;
+    if (currentPassageIndex === 0) {
+      if (audioRef.current) audioRef.current.currentTime = 0;
+      return;
+    }
+    void startPassage(currentPassageIndex - 1);
+  }
+
+  function playNextPassage() {
+    if (currentPassageIndex === null) {
+      void startPassage(0);
+      return;
+    }
+    if (currentPassageIndex >= readings.length - 1) return;
+    void startPassage(currentPassageIndex + 1);
   }
 
   return (
@@ -168,6 +295,17 @@ export default function Home() {
         onPause={() => setIsPlaying(false)}
         onWaiting={() => setIsLoading(true)}
         onPlaying={() => setIsLoading(false)}
+        onLoadedMetadata={() => {
+          const audio = audioRef.current;
+          if (!audio) return;
+          setDuration(audio.duration || 0);
+        }}
+        onTimeUpdate={() => {
+          const audio = audioRef.current;
+          if (!audio) return;
+          setCurrentTime(audio.currentTime || 0);
+          setDuration(audio.duration || 0);
+        }}
         onEnded={handleEnded}
         onError={() => {
           setIsPlaying(false);
@@ -179,7 +317,18 @@ export default function Home() {
       />
 
       <div className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-lg flex-col">
-        <header className="mb-10 text-center">
+        <header className="mb-8 text-center">
+          <div className="mx-auto mb-4 flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border border-red-700/50 bg-black shadow-[0_0_30px_rgba(220,38,38,0.18)]">
+            <Image
+              src="/forge-logo.webp"
+              alt="The Forge logo"
+              width={96}
+              height={96}
+              className="h-24 w-24 object-contain"
+              priority
+            />
+          </div>
+
           <p className="text-sm font-semibold uppercase tracking-[0.28em] text-red-500">
             The Forge
           </p>
@@ -187,8 +336,21 @@ export default function Home() {
             Listening Guide
           </h1>
           <p className="mt-2 text-sm text-zinc-400">
+            Lower the friction. Stay in the Word.
+          </p>
+          <p className="mt-1 text-xs text-zinc-500">
             Unofficial private prototype
           </p>
+
+          {lastCompletedDay && (
+            <button
+              type="button"
+              onClick={jumpToLastCompletedDay}
+              className="mt-4 rounded-full border border-zinc-800 bg-zinc-950 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-zinc-300 transition hover:border-red-600 hover:text-white"
+            >
+              Last completed day: {formatDisplayDate(lastCompletedDay)}
+            </button>
+          )}
         </header>
 
         <section className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 shadow-2xl">
@@ -199,6 +361,26 @@ export default function Home() {
             <h2 className="mt-2 text-2xl font-bold">
               {formatDisplayDate(selectedDay.date)}
             </h2>
+            {isSelectedDayComplete && (
+              <p className="mt-3 inline-flex rounded-full border border-emerald-800 bg-emerald-950 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-emerald-300">
+                Day complete
+              </p>
+            )}
+          </div>
+
+          <div className="mt-6 rounded-2xl border border-zinc-800 bg-black p-4">
+            <div className="mb-2 flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-zinc-500">
+              <span>Daily progress</span>
+              <span>
+                {completedPassages.length} / {readings.length} passages
+              </span>
+            </div>
+            <div className="h-3 overflow-hidden rounded-full bg-zinc-800">
+              <div
+                className="h-full rounded-full bg-red-600 transition-all"
+                style={{ width: `${dailyProgress}%` }}
+              />
+            </div>
           </div>
 
           <div className="my-7 h-px bg-zinc-800" />
@@ -210,12 +392,13 @@ export default function Home() {
           <div className="space-y-3">
             {readings.map((reading, index) => {
               const isCurrent = index === currentPassageIndex;
+              const isCompleted = completedPassages.includes(index);
 
               return (
                 <button
                   type="button"
                   key={`${selectedDay.date}-${reading}`}
-                  onClick={() => startPassage(index)}
+                  onClick={() => void startPassage(index)}
                   className={`flex w-full items-center gap-4 rounded-2xl border p-4 text-left transition ${
                     isCurrent
                       ? "border-red-600 bg-red-950/30"
@@ -227,38 +410,109 @@ export default function Home() {
                       isCurrent ? "bg-red-500" : "bg-red-600"
                     }`}
                   >
-                    {isCurrent && isPlaying ? "▶" : index + 1}
+                    {isCompleted ? "✓" : isCurrent && isPlaying ? "▶" : index + 1}
                   </span>
-                  <span className="text-lg font-semibold">{reading}</span>
+
+                  <div className="min-w-0 flex-1">
+                    <span className="block text-lg font-semibold">{reading}</span>
+                    <span className="mt-1 block text-xs uppercase tracking-wider text-zinc-500">
+                      {isCompleted
+                        ? "Completed"
+                        : isCurrent
+                          ? "Current passage"
+                          : "Tap to play"}
+                    </span>
+                  </div>
                 </button>
               );
             })}
           </div>
 
           {currentPassage && (
-            <div className="mt-6 rounded-2xl border border-zinc-800 bg-black p-4 text-center">
-              <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-                {isLoading ? "Loading ESV audio" : "Now playing"}
-              </p>
-              <p className="mt-1 text-lg font-bold">{currentPassage}</p>
+            <div className="mt-6 rounded-2xl border border-zinc-800 bg-black p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+                    {isLoading ? "Loading ESV audio" : "Now playing"}
+                  </p>
+                  <p className="mt-1 text-lg font-bold">{currentPassage}</p>
+                </div>
+                <div className="rounded-full border border-zinc-800 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                  {playbackRate}×
+                </div>
+              </div>
+
+              <div className="mt-4 h-3 overflow-hidden rounded-full bg-zinc-800">
+                <div
+                  className="h-full rounded-full bg-red-600 transition-all"
+                  style={{ width: `${currentPassageProgress}%` }}
+                />
+              </div>
+
+              <div className="mt-2 flex items-center justify-between text-xs font-medium text-zinc-400">
+                <span>Elapsed {formatTime(currentTime)}</span>
+                <span>Remaining {formatTime(Math.max(duration - currentTime, 0))}</span>
+              </div>
             </div>
           )}
 
-          <button
-            type="button"
-            className="mt-7 w-full rounded-2xl bg-red-600 px-6 py-5 text-lg font-black uppercase tracking-wide transition hover:bg-red-500 active:scale-[0.99]"
-            onClick={togglePlayback}
-          >
-            {isLoading
-              ? "Loading..."
-              : isPlaying
-                ? "❚❚ Pause"
-                : currentPassageIndex === null
-                  ? "▶ Play Today"
-                  : "▶ Resume"}
-          </button>
+          <div className="mt-6 grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={playPreviousPassage}
+              disabled={currentPassageIndex === null}
+              className="rounded-xl border border-zinc-800 px-3 py-3 text-sm font-semibold text-zinc-300 transition hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              ← Passage
+            </button>
 
-          <div className="mt-4 flex items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={togglePlayback}
+              className="rounded-xl bg-red-600 px-4 py-3 text-sm font-black uppercase tracking-wide transition hover:bg-red-500 active:scale-[0.99]"
+            >
+              {isLoading
+                ? "Loading..."
+                : isPlaying
+                  ? "❚❚ Pause"
+                  : currentPassageIndex === null
+                    ? "▶ Play Today"
+                    : "▶ Resume"}
+            </button>
+
+            <button
+              type="button"
+              onClick={playNextPassage}
+              disabled={
+                currentPassageIndex !== null &&
+                currentPassageIndex >= readings.length - 1
+              }
+              className="rounded-xl border border-zinc-800 px-3 py-3 text-sm font-semibold text-zinc-300 transition hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Passage →
+            </button>
+          </div>
+
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => seekBy(-15)}
+              disabled={currentPassageIndex === null}
+              className="rounded-xl border border-zinc-800 px-3 py-3 text-sm font-semibold text-zinc-300 transition hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              ↺ 15 seconds
+            </button>
+            <button
+              type="button"
+              onClick={() => seekBy(15)}
+              disabled={currentPassageIndex === null}
+              className="rounded-xl border border-zinc-800 px-3 py-3 text-sm font-semibold text-zinc-300 transition hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              15 seconds ↻
+            </button>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
             <span className="mr-1 text-xs font-semibold uppercase tracking-wider text-zinc-500">
               Speed
             </span>
@@ -304,19 +558,33 @@ export default function Home() {
           </button>
         </nav>
 
-        <button
-          type="button"
-          onClick={() => {
-            resetPlayer();
-            const todayIndex = days.findIndex(
-              (entry) => entry.date === localDateKey(),
-            );
-            if (todayIndex >= 0) setSelectedIndex(todayIndex);
-          }}
-          className="mx-auto mt-5 text-sm font-semibold text-red-500 hover:text-red-400"
-        >
-          Return to today
-        </button>
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              resetPlayer();
+              const todayIndex = days.findIndex(
+                (entry) => entry.date === localDateKey(),
+              );
+              if (todayIndex >= 0) setSelectedIndex(todayIndex);
+            }}
+            className="text-sm font-semibold text-red-500 hover:text-red-400"
+          >
+            Return to today
+          </button>
+        </div>
+
+        <details className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-950 p-5">
+          <summary className="cursor-pointer list-none text-sm font-bold uppercase tracking-wider text-zinc-200">
+            How to use this
+          </summary>
+          <div className="mt-4 space-y-2 text-sm leading-6 text-zinc-400">
+            <p>Press <strong className="text-white">Play Today</strong> to start the day&apos;s reading in one tap.</p>
+            <p>Each passage auto-advances to the next one and gets a checkmark when finished.</p>
+            <p>Your playback speed is remembered, and the most recently completed day is saved on this device.</p>
+            <p>You can tap any individual passage, skip forward or back 15 seconds, or jump between passages.</p>
+          </div>
+        </details>
 
         <footer className="mt-auto space-y-2 pt-10 text-center text-xs text-zinc-600">
           <p>
