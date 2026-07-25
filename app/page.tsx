@@ -55,6 +55,32 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
 }
 
+function PlayIcon({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      className={className}
+      fill="currentColor"
+    >
+      <path d="M8 5.4v13.2a1 1 0 0 0 1.53.85l10.2-6.6a1 1 0 0 0 0-1.7l-10.2-6.6A1 1 0 0 0 8 5.4Z" />
+    </svg>
+  );
+}
+
+function PauseIcon({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      className={className}
+      fill="currentColor"
+    >
+      <path d="M7 5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V5Zm6 0a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1V5Z" />
+    </svg>
+  );
+}
+
 export default function Home() {
   const initialIndex = useMemo(() => {
     const todayIndex = days.findIndex((entry) => entry.date === localDateKey());
@@ -410,7 +436,13 @@ export default function Home() {
                       isCurrent ? "bg-red-500" : "bg-red-600"
                     }`}
                   >
-                    {isCompleted ? "✓" : isCurrent && isPlaying ? "▶" : index + 1}
+                    {isCompleted ? (
+                      "✓"
+                    ) : isCurrent && isPlaying ? (
+                      <PlayIcon className="h-4 w-4" />
+                    ) : (
+                      index + 1
+                    )}
                   </span>
 
                   <div className="min-w-0 flex-1">
@@ -471,13 +503,19 @@ export default function Home() {
               onClick={togglePlayback}
               className="rounded-xl bg-red-600 px-4 py-3 text-sm font-black uppercase tracking-wide transition hover:bg-red-500 active:scale-[0.99]"
             >
-              {isLoading
-                ? "Loading..."
-                : isPlaying
-                  ? "❚❚ Pause"
-                  : currentPassageIndex === null
-                    ? "▶ Play Today"
-                    : "▶ Resume"}
+              {isLoading ? (
+                "Loading..."
+              ) : isPlaying ? (
+                <span className="inline-flex items-center justify-center gap-2">
+                  <PauseIcon />
+                  Pause
+                </span>
+              ) : (
+                <span className="inline-flex items-center justify-center gap-2">
+                  <PlayIcon />
+                  {currentPassageIndex === null ? "Play" : "Resume"}
+                </span>
+              )}
             </button>
 
             <button
@@ -579,7 +617,7 @@ export default function Home() {
             How to use this
           </summary>
           <div className="mt-4 space-y-2 text-sm leading-6 text-zinc-400">
-            <p>Press <strong className="text-white">Play Today</strong> to start the day&apos;s reading in one tap.</p>
+            <p>Press <strong className="text-white">Play</strong> to start the selected day&apos;s reading in one tap.</p>
             <p>Each passage auto-advances to the next one and gets a checkmark when finished.</p>
             <p>Your playback speed is remembered, and the most recently completed day is saved on this device.</p>
             <p>You can tap any individual passage, skip forward or back 15 seconds, or jump between passages.</p>
