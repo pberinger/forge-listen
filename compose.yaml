@@ -1,0 +1,12 @@
+services:
+  forge-listen:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: forge-listen
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      ESV_API_KEY: "${ESV_API_KEY}"
+      TZ: "America/Denver"
