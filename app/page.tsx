@@ -99,6 +99,7 @@ export default function Home() {
   const [errorMessage, setErrorMessage] = useState("");
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [hasEnded, setHasEnded] = useState(false);
   const [completionMap, setCompletionMap] = useState<Record<string, number[]>>(
     {},
   );
@@ -145,36 +146,47 @@ export default function Home() {
       : 0;
   const isSelectedDayComplete =
     readings.length > 0 && completedPassages.length >= readings.length;
+  const shouldReplayDay =
+    hasEnded &&
+    isSelectedDayComplete &&
+    currentPassageIndex === readings.length - 1;
+
+  function applyPlaybackRate(rate = playbackRate) {
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    audio.defaultPlaybackRate = rate;
+    audio.playbackRate = rate;
+  }
 
   function persistPlaybackRate(rate: number) {
     setPlaybackRate(rate);
     window.localStorage.setItem(PLAYBACK_RATE_KEY, String(rate));
   }
 
-  function persistCompletion(
-    date: string,
-    completedIndexes: number[],
-    totalReadings: number,
-  ) {
-    const nextMap = {
-      ...completionMap,
-      [date]: completedIndexes,
-    };
-    setCompletionMap(nextMap);
-    window.localStorage.setItem(COMPLETION_KEY, JSON.stringify(nextMap));
-
-    if (completedIndexes.length >= totalReadings) {
-      setLastCompletedDay(date);
-      window.localStorage.setItem(LAST_COMPLETED_DAY_KEY, date);
-    }
-  }
-
   function markPassageCompleted(index: number) {
-    const existing = completionMap[selectedDay.date] ?? [];
-    if (existing.includes(index)) return;
+    const date = selectedDay.date;
+    const totalReadings = readings.length;
 
-    const nextIndexes = [...existing, index].sort((a, b) => a - b);
-    persistCompletion(selectedDay.date, nextIndexes, readings.length);
+    setCompletionMap((currentMap) => {
+      const existing = currentMap[date] ?? [];
+      if (existing.includes(index)) return currentMap;
+
+      const nextIndexes = [...existing, index].sort((a, b) => a - b);
+      const nextMap = {
+        ...currentMap,
+        [date]: nextIndexes,
+      };
+
+      window.localStorage.setItem(COMPLETION_KEY, JSON.stringify(nextMap));
+
+      if (nextIndexes.length >= totalReadings) {
+        setLastCompletedDay(date);
+        window.localStorage.setItem(LAST_COMPLETED_DAY_KEY, date);
+      }
+
+      return nextMap;
+    });
   }
 
   function resetPlayer() {
@@ -187,6 +199,7 @@ export default function Home() {
     }
 
     setCurrentPassageIndex(null);
+    setHasEnded(false);
     setIsPlaying(false);
     setIsLoading(false);
     setErrorMessage("");
@@ -209,15 +222,17 @@ export default function Home() {
 
     setErrorMessage("");
     setCurrentPassageIndex(index);
+    setHasEnded(false);
     setCurrentTime(0);
     setDuration(0);
     setIsLoading(true);
 
     audio.src = audioUrl(passage);
-    audio.playbackRate = playbackRate;
+    applyPlaybackRate();
     audio.load();
 
     try {
+      applyPlaybackRate();
       await audio.play();
       setIsPlaying(true);
     } catch (error) {
@@ -240,8 +255,18 @@ export default function Home() {
       return;
     }
 
+    if (hasEnded) {
+      if (shouldReplayDay) {
+        await startPassage(0);
+      } else {
+        await startPassage(currentPassageIndex);
+      }
+      return;
+    }
+
     if (audio.paused) {
       try {
+        applyPlaybackRate();
         await audio.play();
         setIsPlaying(true);
       } catch (error) {
@@ -257,6 +282,10 @@ export default function Home() {
   async function handleEnded() {
     if (currentPassageIndex === null) return;
 
+    const audio = audioRef.current;
+    const finalDuration =
+      audio && Number.isFinite(audio.duration) ? audio.duration : duration;
+
     markPassageCompleted(currentPassageIndex);
 
     if (currentPassageIndex < readings.length - 1) {
@@ -264,17 +293,16 @@ export default function Home() {
       return;
     }
 
+    setHasEnded(true);
     setIsPlaying(false);
     setIsLoading(false);
-    setCurrentTime(duration);
+    setDuration(finalDuration);
+    setCurrentTime(finalDuration);
   }
 
   function changePlaybackRate(rate: number) {
     persistPlaybackRate(rate);
-
-    if (audioRef.current) {
-      audioRef.current.playbackRate = rate;
-    }
+    applyPlaybackRate(rate);
   }
 
   function jumpToLastCompletedDay() {
@@ -316,14 +344,22 @@ export default function Home() {
       <audio
         ref={audioRef}
         preload="none"
-        onCanPlay={() => setIsLoading(false)}
-        onPlay={() => setIsPlaying(true)}
+        onCanPlay={() => {
+          applyPlaybackRate();
+          setIsLoading(false);
+        }}
+        onPlay={() => {
+          applyPlaybackRate();
+          setHasEnded(false);
+          setIsPlaying(true);
+        }}
         onPause={() => setIsPlaying(false)}
         onWaiting={() => setIsLoading(true)}
         onPlaying={() => setIsLoading(false)}
         onLoadedMetadata={() => {
           const audio = audioRef.current;
           if (!audio) return;
+          applyPlaybackRate();
           setDuration(audio.duration || 0);
         }}
         onTimeUpdate={() => {
@@ -350,7 +386,7 @@ export default function Home() {
               alt="The Forge logo"
               width={96}
               height={96}
-              className="h-24 w-24 object-contain"
+              className="object-contain"
               priority
             />
           </div>
@@ -488,7 +524,7 @@ export default function Home() {
             </div>
           )}
 
-          <div className="mt-6 grid grid-cols-3 gap-2">
+          <div className="mt-6 grid grid-cols-[1fr_1.15fr_1fr] gap-2">
             <button
               type="button"
               onClick={playPreviousPassage}
@@ -501,19 +537,25 @@ export default function Home() {
             <button
               type="button"
               onClick={togglePlayback}
-              className="rounded-xl bg-red-600 px-4 py-3 text-sm font-black uppercase tracking-wide transition hover:bg-red-500 active:scale-[0.99]"
+              className="min-w-0 rounded-xl bg-red-600 px-2 py-3 text-xs font-black uppercase transition hover:bg-red-500 active:scale-[0.99] sm:px-4 sm:text-sm sm:tracking-wide"
             >
               {isLoading ? (
                 "Loading..."
               ) : isPlaying ? (
-                <span className="inline-flex items-center justify-center gap-2">
-                  <PauseIcon />
-                  Pause
+                <span className="inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap">
+                  <PauseIcon className="h-4 w-4 shrink-0" />
+                  <span>Pause</span>
                 </span>
               ) : (
-                <span className="inline-flex items-center justify-center gap-2">
-                  <PlayIcon />
-                  {currentPassageIndex === null ? "Play" : "Resume"}
+                <span className="inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap">
+                  <PlayIcon className="h-4 w-4 shrink-0" />
+                  <span>
+                    {hasEnded
+                      ? "Play Again"
+                      : currentPassageIndex === null
+                        ? "Play"
+                        : "Resume"}
+                  </span>
                 </span>
               )}
             </button>
