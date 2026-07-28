@@ -20,6 +20,14 @@ const days = schedule as ScheduleDay[];
 const PLAYBACK_RATE_KEY = "forge-playback-rate";
 const COMPLETION_KEY = "forge-completion-map";
 const LAST_COMPLETED_DAY_KEY = "forge-last-completed-day";
+const PLAYER_PROGRESS_KEY = "forge-player-progress";
+
+type SavedPlayerProgress = {
+  date: string;
+  passageIndex: number;
+  time: number;
+  updatedAt: number;
+};
 
 function formatDisplayDate(dateValue: string) {
   return new Intl.DateTimeFormat("en-US", {
@@ -88,6 +96,7 @@ export default function Home() {
   }, []);
 
   const audioRef = useRef<HTMLAudioElement>(null);
+  const lastSavedSecondRef = useRef(-1);
 
   const [selectedIndex, setSelectedIndex] = useState(initialIndex);
   const [currentPassageIndex, setCurrentPassageIndex] = useState<number | null>(
@@ -100,6 +109,8 @@ export default function Home() {
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [hasEnded, setHasEnded] = useState(false);
+  const [pendingResume, setPendingResume] =
+    useState<SavedPlayerProgress | null>(null);
   const [completionMap, setCompletionMap] = useState<Record<string, number[]>>(
     {},
   );
@@ -126,6 +137,30 @@ export default function Home() {
       LAST_COMPLETED_DAY_KEY,
     );
     if (savedLastCompletedDay) setLastCompletedDay(savedLastCompletedDay);
+
+    const savedPlayerProgress = window.localStorage.getItem(PLAYER_PROGRESS_KEY);
+    if (savedPlayerProgress) {
+      try {
+        const parsed = JSON.parse(savedPlayerProgress) as SavedPlayerProgress;
+        const savedDayIndex = days.findIndex(
+          (entry) => entry.date === parsed.date,
+        );
+
+        if (
+          savedDayIndex >= 0 &&
+          Number.isInteger(parsed.passageIndex) &&
+          parsed.passageIndex >= 0 &&
+          Number.isFinite(parsed.time) &&
+          parsed.time >= 0
+        ) {
+          setSelectedIndex(savedDayIndex);
+          setCurrentPassageIndex(parsed.passageIndex);
+          setPendingResume(parsed);
+        }
+      } catch {
+        // Ignore malformed stored data
+      }
+    }
   }, []);
 
   const selectedDay = days[selectedIndex];
@@ -138,8 +173,6 @@ export default function Home() {
   const completedPassages = completionMap[selectedDay.date] ?? [];
   const currentPassage =
     currentPassageIndex === null ? null : readings[currentPassageIndex];
-  const currentPassageProgress =
-    duration > 0 ? (currentTime / duration) * 100 : 0;
   const dailyProgress =
     readings.length > 0
       ? (completedPassages.length / readings.length) * 100
@@ -150,6 +183,33 @@ export default function Home() {
     hasEnded &&
     isSelectedDayComplete &&
     currentPassageIndex === readings.length - 1;
+
+
+  useEffect(() => {
+    if (!pendingResume || currentPassageIndex === null) return;
+    if (pendingResume.date !== selectedDay.date) return;
+
+    const passage = readings[currentPassageIndex];
+    const audio = audioRef.current;
+
+    if (!audio || !passage) {
+      window.localStorage.removeItem(PLAYER_PROGRESS_KEY);
+      setPendingResume(null);
+      setCurrentPassageIndex(null);
+      return;
+    }
+
+    setErrorMessage("");
+    setHasEnded(false);
+    setIsPlaying(false);
+    setIsLoading(true);
+    setCurrentTime(0);
+    setDuration(0);
+
+    audio.src = audioUrl(passage);
+    applyPlaybackRate();
+    audio.load();
+  }, [pendingResume, currentPassageIndex, selectedDay.date]);
 
   function applyPlaybackRate(rate = playbackRate) {
     const audio = audioRef.current;
@@ -164,30 +224,55 @@ export default function Home() {
     window.localStorage.setItem(PLAYBACK_RATE_KEY, String(rate));
   }
 
-  function markPassageCompleted(index: number) {
-    const date = selectedDay.date;
-    const totalReadings = readings.length;
+  function persistPlayerProgress(
+    date: string,
+    passageIndex: number,
+    time: number,
+  ) {
+    if (!Number.isFinite(time) || time < 0) return;
 
-    setCompletionMap((currentMap) => {
-      const existing = currentMap[date] ?? [];
-      if (existing.includes(index)) return currentMap;
+    const progress: SavedPlayerProgress = {
+      date,
+      passageIndex,
+      time,
+      updatedAt: Date.now(),
+    };
 
-      const nextIndexes = [...existing, index].sort((a, b) => a - b);
-      const nextMap = {
-        ...currentMap,
-        [date]: nextIndexes,
-      };
+    window.localStorage.setItem(PLAYER_PROGRESS_KEY, JSON.stringify(progress));
+  }
 
-      window.localStorage.setItem(COMPLETION_KEY, JSON.stringify(nextMap));
+	function markPassageCompleted(index: number) {
+		const date = selectedDay.date;
+		const totalReadings = readings.length;
 
-      if (nextIndexes.length >= totalReadings) {
+	setCompletionMap((currentMap) => {
+		const existing = currentMap[date] ?? [];
+
+	if (existing.includes(index)) {
+	if (existing.length >= totalReadings) {
         setLastCompletedDay(date);
         window.localStorage.setItem(LAST_COMPLETED_DAY_KEY, date);
       }
 
-      return nextMap;
-    });
-  }
+      return currentMap;
+    }
+
+    const nextIndexes = [...existing, index].sort((a, b) => a - b);
+    const nextMap = {
+      ...currentMap,
+      [date]: nextIndexes,
+    };
+
+    window.localStorage.setItem(COMPLETION_KEY, JSON.stringify(nextMap));
+
+    if (nextIndexes.length >= totalReadings) {
+      setLastCompletedDay(date);
+      window.localStorage.setItem(LAST_COMPLETED_DAY_KEY, date);
+    }
+
+    return nextMap;
+  });
+}
 
   function resetPlayer() {
     const audio = audioRef.current;
@@ -199,6 +284,7 @@ export default function Home() {
     }
 
     setCurrentPassageIndex(null);
+    setPendingResume(null);
     setHasEnded(false);
     setIsPlaying(false);
     setIsLoading(false);
@@ -222,10 +308,14 @@ export default function Home() {
 
     setErrorMessage("");
     setCurrentPassageIndex(index);
+    setPendingResume(null);
     setHasEnded(false);
     setCurrentTime(0);
     setDuration(0);
     setIsLoading(true);
+
+    persistPlayerProgress(selectedDay.date, index, 0);
+    lastSavedSecondRef.current = 0;
 
     audio.src = audioUrl(passage);
     applyPlaybackRate();
@@ -293,6 +383,9 @@ export default function Home() {
       return;
     }
 
+    window.localStorage.removeItem(PLAYER_PROGRESS_KEY);
+    lastSavedSecondRef.current = -1;
+
     setHasEnded(true);
     setIsPlaying(false);
     setIsLoading(false);
@@ -318,7 +411,30 @@ export default function Home() {
   function seekBy(seconds: number) {
     const audio = audioRef.current;
     if (!audio || !Number.isFinite(audio.duration)) return;
-    audio.currentTime = clamp(audio.currentTime + seconds, 0, audio.duration);
+
+    const nextTime = clamp(audio.currentTime + seconds, 0, audio.duration);
+    audio.currentTime = nextTime;
+    setCurrentTime(nextTime);
+
+    if (currentPassageIndex !== null) {
+      persistPlayerProgress(selectedDay.date, currentPassageIndex, nextTime);
+      lastSavedSecondRef.current = Math.floor(nextTime);
+    }
+  }
+
+  function scrubTo(time: number) {
+    const audio = audioRef.current;
+    if (!audio || !Number.isFinite(audio.duration)) return;
+
+    const nextTime = clamp(time, 0, audio.duration);
+    audio.currentTime = nextTime;
+    setCurrentTime(nextTime);
+    setHasEnded(false);
+
+    if (currentPassageIndex !== null) {
+      persistPlayerProgress(selectedDay.date, currentPassageIndex, nextTime);
+      lastSavedSecondRef.current = Math.floor(nextTime);
+    }
   }
 
   function playPreviousPassage() {
@@ -359,14 +475,49 @@ export default function Home() {
         onLoadedMetadata={() => {
           const audio = audioRef.current;
           if (!audio) return;
+
           applyPlaybackRate();
-          setDuration(audio.duration || 0);
+          const nextDuration = audio.duration || 0;
+          setDuration(nextDuration);
+
+          if (
+            pendingResume &&
+            currentPassageIndex === pendingResume.passageIndex &&
+            selectedDay.date === pendingResume.date
+          ) {
+            const resumeTime = clamp(
+              pendingResume.time,
+              0,
+              Math.max(nextDuration - 0.5, 0),
+            );
+
+            audio.currentTime = resumeTime;
+            setCurrentTime(resumeTime);
+            lastSavedSecondRef.current = Math.floor(resumeTime);
+            setPendingResume(null);
+            setIsLoading(false);
+          }
         }}
         onTimeUpdate={() => {
           const audio = audioRef.current;
           if (!audio) return;
-          setCurrentTime(audio.currentTime || 0);
+
+          const nextTime = audio.currentTime || 0;
+          setCurrentTime(nextTime);
           setDuration(audio.duration || 0);
+
+          if (currentPassageIndex !== null && !hasEnded) {
+            const wholeSecond = Math.floor(nextTime);
+
+            if (wholeSecond !== lastSavedSecondRef.current) {
+              persistPlayerProgress(
+                selectedDay.date,
+                currentPassageIndex,
+                nextTime,
+              );
+              lastSavedSecondRef.current = wholeSecond;
+            }
+          }
         }}
         onEnded={handleEnded}
         onError={() => {
@@ -510,16 +661,45 @@ export default function Home() {
                 </div>
               </div>
 
-              <div className="mt-4 h-3 overflow-hidden rounded-full bg-zinc-800">
-                <div
-                  className="h-full rounded-full bg-red-600 transition-all"
-                  style={{ width: `${currentPassageProgress}%` }}
+              <div className="mt-4 flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => seekBy(-15)}
+                  disabled={currentPassageIndex === null || duration <= 0}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-zinc-800 text-xs font-bold text-zinc-300 transition hover:border-zinc-600 hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-40"
+                  aria-label="Back 15 seconds"
+                >
+                  ↺15
+                </button>
+
+                <input
+                  type="range"
+                  min={0}
+                  max={duration || 0}
+                  step={1}
+                  value={Math.min(currentTime, duration || 0)}
+                  onChange={(event) => scrubTo(Number(event.target.value))}
+                  disabled={duration <= 0}
+                  className="min-w-0 flex-1 cursor-pointer accent-red-600 disabled:cursor-not-allowed disabled:opacity-40"
+                  aria-label="Audio position"
                 />
+
+                <button
+                  type="button"
+                  onClick={() => seekBy(15)}
+                  disabled={currentPassageIndex === null || duration <= 0}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-zinc-800 text-xs font-bold text-zinc-300 transition hover:border-zinc-600 hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-40"
+                  aria-label="Forward 15 seconds"
+                >
+                  15↻
+                </button>
               </div>
 
               <div className="mt-2 flex items-center justify-between text-xs font-medium text-zinc-400">
                 <span>Elapsed {formatTime(currentTime)}</span>
-                <span>Remaining {formatTime(Math.max(duration - currentTime, 0))}</span>
+                <span>
+                  Remaining {formatTime(Math.max(duration - currentTime, 0))}
+                </span>
               </div>
             </div>
           )}
@@ -570,25 +750,6 @@ export default function Home() {
               className="rounded-xl border border-zinc-800 px-3 py-3 text-sm font-semibold text-zinc-300 transition hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-40"
             >
               Passage →
-            </button>
-          </div>
-
-          <div className="mt-3 grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => seekBy(-15)}
-              disabled={currentPassageIndex === null}
-              className="rounded-xl border border-zinc-800 px-3 py-3 text-sm font-semibold text-zinc-300 transition hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              ↺ 15 seconds
-            </button>
-            <button
-              type="button"
-              onClick={() => seekBy(15)}
-              disabled={currentPassageIndex === null}
-              className="rounded-xl border border-zinc-800 px-3 py-3 text-sm font-semibold text-zinc-300 transition hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              15 seconds ↻
             </button>
           </div>
 
@@ -661,8 +822,8 @@ export default function Home() {
           <div className="mt-4 space-y-2 text-sm leading-6 text-zinc-400">
             <p>Press <strong className="text-white">Play</strong> to start the selected day&apos;s reading in one tap.</p>
             <p>Each passage auto-advances to the next one and gets a checkmark when finished.</p>
-            <p>Your playback speed is remembered, and the most recently completed day is saved on this device.</p>
-            <p>You can tap any individual passage, skip forward or back 15 seconds, or jump between passages.</p>
+            <p>Your playback speed, current passage, and playback position are remembered on this device.</p>
+            <p>You can drag the timeline, skip forward or back 15 seconds, tap any passage, or jump between passages.</p>
           </div>
         </details>
 
