@@ -173,10 +173,6 @@ export default function Home() {
   const completedPassages = completionMap[selectedDay.date] ?? [];
   const currentPassage =
     currentPassageIndex === null ? null : readings[currentPassageIndex];
-  const dailyProgress =
-    readings.length > 0
-      ? (completedPassages.length / readings.length) * 100
-      : 0;
   const isSelectedDayComplete =
     readings.length > 0 && completedPassages.length >= readings.length;
   const shouldReplayDay =
@@ -595,22 +591,8 @@ export default function Home() {
             )}
           </div>
 
-          <div className="mt-6 rounded-2xl border border-zinc-800 bg-black p-4">
-            <div className="mb-2 flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-zinc-500">
-              <span>Daily progress</span>
-              <span>
-                {completedPassages.length} / {readings.length} passages
-              </span>
-            </div>
-            <div className="h-3 overflow-hidden rounded-full bg-zinc-800">
-              <div
-                className="h-full rounded-full bg-red-600 transition-all"
-                style={{ width: `${dailyProgress}%` }}
-              />
-            </div>
-          </div>
 
-          <div className="my-7 h-px bg-zinc-800" />
+          <div className="my-6 h-px bg-zinc-800" />
 
           <p className="mb-3 text-sm font-semibold uppercase tracking-wider text-zinc-500">
             Today&apos;s readings
@@ -633,17 +615,15 @@ export default function Home() {
                   }`}
                 >
                   <span
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-bold ${
-                      isCurrent ? "bg-red-500" : "bg-red-600"
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border font-bold transition ${
+                      isCompleted
+                        ? "border-red-600 bg-red-600 text-white"
+                        : isCurrent
+                          ? "border-red-500 bg-red-950/40 text-white"
+                          : "border-zinc-500 bg-black text-white"
                     }`}
                   >
-                    {isCompleted ? (
-                      "✓"
-                    ) : isCurrent && isPlaying ? (
-                      <PlayIcon className="h-4 w-4" />
-                    ) : (
-                      index + 1
-                    )}
+                    {isCompleted ? "✓" : index + 1}
                   </span>
 
                   <div className="min-w-0 flex-1">
@@ -801,7 +781,7 @@ export default function Home() {
             disabled={selectedIndex === 0}
             className="rounded-xl border border-zinc-800 px-4 py-3 font-semibold text-zinc-300 transition hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-30"
           >
-            ← Previous
+            ← Previous Day
           </button>
           <button
             type="button"
@@ -809,7 +789,7 @@ export default function Home() {
             disabled={selectedIndex === days.length - 1}
             className="rounded-xl border border-zinc-800 px-4 py-3 font-semibold text-zinc-300 transition hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-30"
           >
-            Next →
+            Next Day →
           </button>
         </nav>
 
