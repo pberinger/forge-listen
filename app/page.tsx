@@ -562,8 +562,7 @@ export default function Home() {
             Lower the friction. Stay in the Word.
           </p>
 
-          {lastC
-          ompletedDay && (
+          {lastCompletedDay && (
             <button
               type="button"
               onClick={jumpToLastCompletedDay}
