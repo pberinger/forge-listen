@@ -5,6 +5,10 @@ services:
       dockerfile: Dockerfile
     container_name: forge-listen
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
       ESV_API_KEY: "${ESV_API_KEY}"
       TZ: "America/Denver"
@@ -14,4 +18,3 @@ services:
 networks:
   forge-proxy:
     external: true
-
