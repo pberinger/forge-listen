@@ -20,16 +20,17 @@ type RateLimitEntry = {
 const rateLimitMap = new Map<string, RateLimitEntry>();
 
 function getClientIp(request: NextRequest) {
-  const forwardedFor = request.headers.get("x-forwarded-for");
-
-  if (forwardedFor) {
-    return forwardedFor.split(",")[0].trim();
-  }
-
   const realIp = request.headers.get("x-real-ip");
 
   if (realIp) {
     return realIp.trim();
+  }
+
+  const forwardedFor = request.headers.get("x-forwarded-for");
+
+  if (forwardedFor) {
+    const addresses = forwardedFor.split(",");
+    return addresses[addresses.length - 1].trim();
   }
 
   return "unknown";
@@ -66,6 +67,8 @@ export async function GET(request: NextRequest) {
   const passage = request.nextUrl.searchParams.get("q")?.trim();
   const apiKey = process.env.ESV_API_KEY;
   const clientIp = getClientIp(request);
+  
+  console.log("Resolved client IP:", clientIp);
 
   if (isRateLimited(clientIp)) {
     return NextResponse.json(
