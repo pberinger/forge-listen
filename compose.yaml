@@ -5,8 +5,13 @@ services:
       dockerfile: Dockerfile
     container_name: forge-listen
     restart: unless-stopped
-    ports:
-      - "3000:3000"
     environment:
       ESV_API_KEY: "${ESV_API_KEY}"
       TZ: "America/Denver"
+    networks:
+      - forge-proxy
+
+networks:
+  forge-proxy:
+    external: true
+
