@@ -9,6 +9,7 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    read_only: true
     environment:
       ESV_API_KEY: "${ESV_API_KEY}"
       TZ: "America/Denver"
