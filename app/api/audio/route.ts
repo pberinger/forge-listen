@@ -1,8 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
+import schedule from "../../../data/forge-listening-guide-2026.json";
 
 export const dynamic = "force-dynamic";
 
+const allowedPassages = new Set(
+  schedule.flatMap((day) =>
+    [day.reading_1, day.reading_2, day.reading_3].filter(Boolean),
+  ),
+);
+
 export async function GET(request: NextRequest) {
+    console.log("Request IP headers", {
+    xForwardedFor: request.headers.get("x-forwarded-for"),
+    xRealIp: request.headers.get("x-real-ip"),
+  });
   const passage = request.nextUrl.searchParams.get("q")?.trim();
   const apiKey = process.env.ESV_API_KEY;
 
@@ -10,6 +21,13 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       { error: "A Bible passage is required." },
       { status: 400 },
+    );
+  }
+
+  if (!allowedPassages.has(passage)) {
+    return NextResponse.json(
+      { error: "That passage is not part of the Forge reading schedule." },
+      { status: 403 },
     );
   }
 
