@@ -561,11 +561,9 @@ export default function Home() {
           <p className="mt-2 text-sm text-zinc-400">
             Lower the friction. Stay in the Word.
           </p>
-          <p className="mt-1 text-xs text-zinc-500">
-            Unofficial private prototype
-          </p>
 
-          {lastCompletedDay && (
+          {lastC
+          ompletedDay && (
             <button
               type="button"
               onClick={jumpToLastCompletedDay}

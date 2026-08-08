@@ -2,7 +2,6 @@
 
 Forge Listen is a lightweight Bible listening web app built for The Forge HQ reading plan. It is designed to reduce friction for busy men by making each day's assigned passages available through a simple, mobile-friendly audio player.
 
-This repository is currently an unofficial private prototype moving toward an authorized Forge deployment.
 
 ## Current Features
 
