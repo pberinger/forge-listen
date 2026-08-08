@@ -3,19 +3,84 @@ import schedule from "../../../data/forge-listening-guide-2026.json";
 
 export const dynamic = "force-dynamic";
 
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX_REQUESTS = 30;
+
 const allowedPassages = new Set(
   schedule.flatMap((day) =>
     [day.reading_1, day.reading_2, day.reading_3].filter(Boolean),
   ),
 );
 
+type RateLimitEntry = {
+  count: number;
+  windowStart: number;
+};
+
+const rateLimitMap = new Map<string, RateLimitEntry>();
+
+function getClientIp(request: NextRequest) {
+  const forwardedFor = request.headers.get("x-forwarded-for");
+
+  if (forwardedFor) {
+    return forwardedFor.split(",")[0].trim();
+  }
+
+  const realIp = request.headers.get("x-real-ip");
+
+  if (realIp) {
+    return realIp.trim();
+  }
+
+  return "unknown";
+}
+
+function isRateLimited(ip: string) {
+  const now = Date.now();
+  const existing = rateLimitMap.get(ip);
+
+  if (!existing) {
+    rateLimitMap.set(ip, {
+      count: 1,
+      windowStart: now,
+    });
+
+    return false;
+  }
+
+  if (now - existing.windowStart >= RATE_LIMIT_WINDOW_MS) {
+    rateLimitMap.set(ip, {
+      count: 1,
+      windowStart: now,
+    });
+
+    return false;
+  }
+
+  existing.count += 1;
+
+  return existing.count > RATE_LIMIT_MAX_REQUESTS;
+}
+
 export async function GET(request: NextRequest) {
-    console.log("Request IP headers", {
-    xForwardedFor: request.headers.get("x-forwarded-for"),
-    xRealIp: request.headers.get("x-real-ip"),
-  });
   const passage = request.nextUrl.searchParams.get("q")?.trim();
   const apiKey = process.env.ESV_API_KEY;
+  const clientIp = getClientIp(request);
+
+  if (isRateLimited(clientIp)) {
+    return NextResponse.json(
+      {
+        error:
+          "Too many audio requests. Please wait a moment before trying again.",
+      },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": "60",
+        },
+      },
+    );
+  }
 
   if (!passage) {
     return NextResponse.json(
