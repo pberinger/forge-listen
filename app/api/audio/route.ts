@@ -110,11 +110,19 @@ export async function GET(request: NextRequest) {
   const esvUrl = new URL("https://api.esv.org/v3/passage/audio/");
   esvUrl.searchParams.set("q", passage);
 
+  const requestRange = request.headers.get("range");
+
+  const esvHeaders: Record<string, string> = {
+    Authorization: `Token ${apiKey}`,
+  };
+
+  if (requestRange) {
+    esvHeaders.Range = requestRange;
+  }
+
   try {
     const response = await fetch(esvUrl, {
-      headers: {
-        Authorization: `Token ${apiKey}`,
-      },
+      headers: esvHeaders,
       redirect: "follow",
       cache: "no-store",
     });
@@ -157,16 +165,38 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const bytes = await response.arrayBuffer();
+    const responseHeaders = new Headers();
 
-    return new NextResponse(bytes, {
-      status: 200,
-      headers: {
-        "Content-Type": contentType || "audio/mpeg",
-        "Content-Length": String(bytes.byteLength),
-        "Cache-Control": "private, no-store",
-        "Accept-Ranges": "bytes",
-      },
+    responseHeaders.set(
+      "Content-Type",
+      contentType || "audio/mpeg",
+    );
+
+    responseHeaders.set(
+      "Cache-Control",
+      "private, no-store",
+    );
+
+    responseHeaders.set(
+      "Accept-Ranges",
+      response.headers.get("accept-ranges") || "bytes",
+    );
+
+    const contentLength = response.headers.get("content-length");
+
+    if (contentLength) {
+      responseHeaders.set("Content-Length", contentLength);
+    }
+
+    const contentRange = response.headers.get("content-range");
+
+    if (contentRange) {
+      responseHeaders.set("Content-Range", contentRange);
+    }
+
+    return new NextResponse(response.body, {
+      status: response.status,
+      headers: responseHeaders,
     });
   } catch (error) {
     console.error("Unable to contact the ESV API", error);
