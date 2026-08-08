@@ -67,8 +67,6 @@ export async function GET(request: NextRequest) {
   const passage = request.nextUrl.searchParams.get("q")?.trim();
   const apiKey = process.env.ESV_API_KEY;
   const clientIp = getClientIp(request);
-  
-  console.log("Resolved client IP:", clientIp);
 
   if (isRateLimited(clientIp)) {
     return NextResponse.json(
