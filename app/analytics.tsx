@@ -55,6 +55,7 @@ export function useListeningAnalytics(audioRef: RefObject<HTMLAudioElement | nul
       playing = true; lastTime = audio.currentTime; lastWall = performance.now();
     };
     const pause = () => { capture(); playing = false; flush(); };
+    const loadStart = () => { capture(); playing = false; flush(); listen = ""; started = false; seconds = 0; };
     const seeking = () => { capture(); lastTime = audio.currentTime; lastWall = performance.now(); };
     const ended = () => {
       pause();
@@ -79,6 +80,7 @@ export function useListeningAnalytics(audioRef: RefObject<HTMLAudioElement | nul
     const unload = () => { capture(); flush(); };
     const timer = window.setInterval(() => { capture(); flush(); }, 15000);
     audio.addEventListener("playing", playingHandler);
+    audio.addEventListener("loadstart", loadStart);
     audio.addEventListener("timeupdate", capture);
     audio.addEventListener("pause", pause);
     audio.addEventListener("waiting", pause);
@@ -87,6 +89,7 @@ export function useListeningAnalytics(audioRef: RefObject<HTMLAudioElement | nul
     window.addEventListener("pagehide", unload);
     return () => {
       clearInterval(timer); audio.removeEventListener("playing", playingHandler); audio.removeEventListener("timeupdate", capture);
+      audio.removeEventListener("loadstart", loadStart);
       audio.removeEventListener("pause", pause); audio.removeEventListener("waiting", pause); audio.removeEventListener("seeking", seeking);
       audio.removeEventListener("ended", ended); window.removeEventListener("pagehide", unload);
     };
