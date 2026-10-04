@@ -8,17 +8,16 @@ const id = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.t
 
 export function useListeningAnalytics(audioRef: RefObject<HTMLAudioElement | null>) {
   const [enabled, setEnabled] = useState(false);
-  useEffect(() => { setEnabled(localStorage.getItem(preferenceKey) === "yes"); }, []);
+  useEffect(() => { try { setEnabled(localStorage.getItem(preferenceKey) === "yes"); } catch { /* Private browsers may block storage. */ } }, []);
   function choose(value: boolean) {
-    localStorage.setItem(preferenceKey, value ? "yes" : "no");
-    if (!value) localStorage.removeItem(visitorKey);
+    try { localStorage.setItem(preferenceKey, value ? "yes" : "no"); if (!value) localStorage.removeItem(visitorKey); } catch { return; }
     setEnabled(value);
   }
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio || !enabled || navigator.doNotTrack === "1" || (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl) return;
-    let visitor = localStorage.getItem(visitorKey);
-    if (!visitor) { visitor = id(); localStorage.setItem(visitorKey, visitor); }
+    let visitor: string | null;
+    try { visitor = localStorage.getItem(visitorKey); if (!visitor) { visitor = id(); localStorage.setItem(visitorKey, visitor); } } catch { return; }
     let queue = Promise.resolve();
     const send = (event: Record<string, unknown>) => {
       const body = JSON.stringify({ ...event, visitor, eventId: id() });

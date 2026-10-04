@@ -11,8 +11,16 @@ export async function POST(request: NextRequest) {
   } catch { return new Response(null, { status: 403 }); }
   if (request.headers.get("dnt") === "1" || request.headers.get("sec-gpc") === "1") return new Response(null, { status: 204 });
   try {
-    const text = await request.text();
-    if (text.length > 2048) return new Response(null, { status: 413 });
+    if (!request.headers.get("content-type")?.startsWith("application/json")) return new Response(null, { status: 415 });
+    const reader = request.body?.getReader();
+    if (!reader) return new Response(null, { status: 400 });
+    const chunks: Uint8Array[] = []; let length = 0;
+    while (true) {
+      const { done, value } = await reader.read(); if (done) break;
+      length += value.length; if (length > 2048) { await reader.cancel(); return new Response(null, { status: 413 }); }
+      chunks.push(value);
+    }
+    const text = Buffer.concat(chunks).toString("utf8");
     const event = JSON.parse(text);
     // Production is reachable only through NPM, which replaces X-Real-IP.
     // Preview deliberately does not trust client-supplied forwarding headers.
