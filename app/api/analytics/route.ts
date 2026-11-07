@@ -22,12 +22,9 @@ export async function POST(request: NextRequest) {
     }
     const text = Buffer.concat(chunks).toString("utf8");
     const event = JSON.parse(text);
-    // Production is reachable only through NPM, which replaces X-Real-IP.
-    // Preview deliberately does not trust client-supplied forwarding headers.
-    const ip = process.env.ANALYTICS_ENV === "production" ? request.headers.get("x-real-ip") || "" : "";
     const response = await fetch(endpoint, {
       method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
-      body: JSON.stringify({ event, ip, ua: (request.headers.get("user-agent") || "").slice(0,512), environment: process.env.ANALYTICS_ENV || "development" }),
+      body: JSON.stringify({ event: {type:event.type,listen:event.listen,passage:event.passage,readingDate:event.readingDate,seconds:event.seconds,eventId:event.eventId}, environment: process.env.ANALYTICS_ENV || "development" }),
       signal: AbortSignal.timeout(2000),
     });
     return new Response(null, { status: response.ok ? 204 : response.status === 400 ? 400 : 503 });

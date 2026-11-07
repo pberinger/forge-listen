@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { AnalyticsPreference, useListeningAnalytics } from "./analytics";
+import { useListeningAnalytics } from "./analytics";
 import { useEffect, useMemo, useRef, useState } from "react";
 import schedule from "../data/forge-listening-guide-2026.json";
 
@@ -98,7 +98,7 @@ export default function Home() {
 
   const audioRef = useRef<HTMLAudioElement>(null);
   const lastSavedSecondRef = useRef(-1);
-  const analytics = useListeningAnalytics(audioRef);
+  useListeningAnalytics(audioRef);
 
   const [selectedIndex, setSelectedIndex] = useState(initialIndex);
   const [currentPassageIndex, setCurrentPassageIndex] = useState<number | null>(
@@ -821,8 +821,6 @@ export default function Home() {
             <p>You can drag the timeline, skip forward or back 15 seconds, tap any passage, or jump between passages.</p>
           </div>
         </details>
-
-        <AnalyticsPreference enabled={analytics.enabled} choose={analytics.choose} />
 
         <footer className="mt-auto space-y-2 pt-10 text-center text-xs text-zinc-600">
           <p>
