@@ -923,7 +923,7 @@ export default function Home() {
             </h3>
             <ul
               aria-label="Last 7 days"
-              className="grid grid-cols-7 gap-1 sm:gap-2"
+              className="grid grid-cols-7 rounded-xl border border-zinc-800 bg-black px-1 py-2"
             >
               {streak.recentDays.map(({ date, completed, finished, total }) => {
                 const partial = !completed && finished > 0;
@@ -939,15 +939,16 @@ export default function Home() {
                     key={date}
                     title={description}
                     aria-current={date === today ? "date" : undefined}
-                    className={`rounded-lg border py-1.5 text-center text-xs ${
-                      completed
-                        ? "border-emerald-800 bg-emerald-950 text-emerald-300"
-                        : "border-zinc-800 bg-black text-zinc-400"
-                    } ${date === today ? "ring-1 ring-red-500" : ""}`}
+                    className="min-w-0 text-center text-xs"
                   >
                     <span className="sr-only">{description}</span>
-                    <span aria-hidden="true" className="block font-semibold">
-                      {shortWeekday.format(new Date(`${date}T12:00:00Z`))}
+                    <span
+                      aria-hidden="true"
+                      className={`block font-semibold ${date === today ? "text-red-400" : "text-zinc-400"}`}
+                    >
+                      {date === today
+                        ? "Today"
+                        : shortWeekday.format(new Date(`${date}T12:00:00Z`))}
                     </span>
                     <span
                       aria-hidden="true"
