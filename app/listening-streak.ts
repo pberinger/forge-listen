@@ -6,6 +6,14 @@ function offsetDate(date: string, offset: number) {
   return new Date(midnight + offset * DAY_MS).toISOString().slice(0, 10);
 }
 
+export function getReadingWeekDates(date: string) {
+  const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+  const daysSinceMonday = (weekday + 6) % 7;
+  return Array.from({ length: 7 }, (_, index) =>
+    offsetDate(date, index - daysSinceMonday),
+  );
+}
+
 export function countCompletedReadings(
   completedPassages: readonly number[],
   readingCount: number,
@@ -53,9 +61,5 @@ export function getListeningStreak(
     current,
     longest,
     total: completed.size,
-    recentDays: Array.from({ length: 7 }, (_, index) => {
-      const date = offsetDate(today, index - 6);
-      return { date, completed: completed.has(date) };
-    }),
   };
 }

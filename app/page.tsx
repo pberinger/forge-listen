@@ -7,6 +7,7 @@ import schedule from "../data/forge-listening-guide-2026.json";
 import {
   countCompletedReadings,
   getListeningStreak,
+  getReadingWeekDates,
   isReadingDayComplete,
 } from "./listening-streak";
 
@@ -24,6 +25,12 @@ type ScheduleDay = {
 const days = schedule as ScheduleDay[];
 const shortWeekday = new Intl.DateTimeFormat("en-US", {
   weekday: "short",
+  timeZone: "UTC",
+});
+const weekDateRange = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
   timeZone: "UTC",
 });
 
@@ -180,15 +187,9 @@ export default function Home() {
     const completedDates = [...progressByDate]
       .filter(([, { finished, total }]) => total > 0 && finished === total)
       .map(([date]) => date);
-    const summary = getListeningStreak(completedDates, today);
-
     return {
-      ...summary,
-      recentDays: summary.recentDays.map((day) => ({
-        ...day,
-        finished: progressByDate.get(day.date)?.finished ?? 0,
-        total: progressByDate.get(day.date)?.total ?? 0,
-      })),
+      ...getListeningStreak(completedDates, today),
+      progressByDate,
     };
   }, [completionMap, today]);
 
@@ -242,6 +243,13 @@ export default function Home() {
   }, []);
 
   const selectedDay = days[selectedIndex];
+  const selectedDate = selectedDay.date;
+  const readingWeek = useMemo(() => {
+    const dates = getReadingWeekDates(selectedDate);
+    const first = new Date(`${dates[0]}T00:00:00Z`);
+    const last = new Date(`${dates[6]}T00:00:00Z`);
+    return { dates, range: weekDateRange.formatRange(first, last) };
+  }, [selectedDate]);
   const readings = [
     selectedDay.reading_1,
     selectedDay.reading_2,
@@ -918,15 +926,22 @@ export default function Home() {
               ))}
             </dl>
 
-            <h3 className="mb-2 mt-4 text-xs font-semibold uppercase tracking-wider text-zinc-400">
-              Last 7 days
+            <h3
+              id="reading-week"
+              className="mb-2 mt-4 text-xs font-semibold uppercase tracking-wider text-zinc-400"
+            >
+              {readingWeek.range}
             </h3>
             <ul
-              aria-label="Last 7 days"
+              aria-labelledby="reading-week"
               className="grid grid-cols-7 rounded-xl border border-zinc-800 bg-black px-1 py-2"
             >
-              {streak.recentDays.map(({ date, completed, finished, total }) => {
+              {readingWeek.dates.map((date) => {
+                const { finished = 0, total = 0 } =
+                  streak.progressByDate.get(date) ?? {};
+                const completed = total > 0 && finished === total;
                 const partial = !completed && finished > 0;
+                const selected = date === selectedDate;
                 const status = completed
                   ? "Completed"
                   : total
@@ -938,13 +953,13 @@ export default function Home() {
                   <li
                     key={date}
                     title={description}
-                    aria-current={date === today ? "date" : undefined}
+                    aria-current={selected ? "date" : undefined}
                     className="min-w-0 text-center text-xs"
                   >
                     <span className="sr-only">{description}</span>
                     <span
                       aria-hidden="true"
-                      className={`block font-semibold ${date === today ? "text-red-400" : "text-zinc-400"}`}
+                      className={`block font-semibold ${selected ? "text-red-400" : "text-zinc-400"}`}
                     >
                       {date === today
                         ? "Today"
@@ -952,13 +967,13 @@ export default function Home() {
                     </span>
                     <span
                       aria-hidden="true"
-                      className={`relative mx-auto mt-1 flex size-3.5 items-center justify-center overflow-hidden rounded-full border text-[10px] leading-none ${
+                      className={`relative mx-auto mt-1.5 flex size-5 items-center justify-center overflow-hidden rounded-full border text-xs leading-none ${
                         completed
                           ? "border-emerald-600 bg-emerald-600 text-white"
                           : partial
                             ? "border-amber-400"
                             : "border-zinc-600"
-                      }`}
+                      } ${selected ? "ring-1 ring-red-400 ring-offset-2 ring-offset-black" : ""}`}
                     >
                       {completed && "\u2713"}
                       {partial && (
