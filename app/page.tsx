@@ -1,8 +1,15 @@
 "use client";
 
 import Image from "next/image";
+import { useListeningAnalytics } from "./analytics";
 import { useEffect, useMemo, useRef, useState } from "react";
 import schedule from "../data/forge-listening-guide-2026.json";
+import {
+  countCompletedReadings,
+  getListeningStreak,
+  getReadingWeekDates,
+  isReadingDayComplete,
+} from "./listening-streak";
 
 type ScheduleDay = {
   date: string;
@@ -16,6 +23,28 @@ type ScheduleDay = {
 };
 
 const days = schedule as ScheduleDay[];
+const shortWeekday = new Intl.DateTimeFormat("en-US", {
+  weekday: "short",
+  timeZone: "UTC",
+});
+const weekDateRange = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+function getReadings(day: ScheduleDay) {
+  return [day.reading_1, day.reading_2, day.reading_3].filter(Boolean);
+}
+
+function getCompletedPassages(
+  completionMap: Record<string, number[]>,
+  date: string,
+) {
+  const passages = completionMap[date];
+  return Array.isArray(passages) ? passages : [];
+}
 
 const PLAYBACK_RATE_KEY = "forge-playback-rate";
 const COMPLETION_KEY = "forge-completion-map";
@@ -97,6 +126,7 @@ export default function Home() {
 
   const audioRef = useRef<HTMLAudioElement>(null);
   const lastSavedSecondRef = useRef(-1);
+  useListeningAnalytics(audioRef);
 
   const [selectedIndex, setSelectedIndex] = useState(initialIndex);
   const [currentPassageIndex, setCurrentPassageIndex] = useState<number | null>(
@@ -115,6 +145,53 @@ export default function Home() {
     {},
   );
   const [lastCompletedDay, setLastCompletedDay] = useState<string | null>(null);
+  const [today, setToday] = useState<string | null>(null);
+
+  useEffect(() => {
+    let midnightTimer: number;
+
+    function refreshToday() {
+      setToday(localDateKey());
+      window.clearTimeout(midnightTimer);
+      const nextMidnight = new Date();
+      nextMidnight.setHours(24, 0, 0, 0);
+      midnightTimer = window.setTimeout(
+        refreshToday,
+        nextMidnight.getTime() - Date.now(),
+      );
+    }
+
+    refreshToday();
+    window.addEventListener("focus", refreshToday);
+    document.addEventListener("visibilitychange", refreshToday);
+    return () => {
+      window.clearTimeout(midnightTimer);
+      window.removeEventListener("focus", refreshToday);
+      document.removeEventListener("visibilitychange", refreshToday);
+    };
+  }, []);
+
+  const streak = useMemo(() => {
+    if (!today) return null;
+
+    const progressByDate = new Map(
+      days.map((day) => {
+        const total = getReadings(day).length;
+        const finished = countCompletedReadings(
+          getCompletedPassages(completionMap, day.date),
+          total,
+        );
+        return [day.date, { finished, total }];
+      }),
+    );
+    const completedDates = [...progressByDate]
+      .filter(([, { finished, total }]) => total > 0 && finished === total)
+      .map(([date]) => date);
+    return {
+      ...getListeningStreak(completedDates, today),
+      progressByDate,
+    };
+  }, [completionMap, today]);
 
   useEffect(() => {
     const savedRate = window.localStorage.getItem(PLAYBACK_RATE_KEY);
@@ -127,7 +204,9 @@ export default function Home() {
     if (savedCompletionMap) {
       try {
         const parsed = JSON.parse(savedCompletionMap) as Record<string, number[]>;
-        setCompletionMap(parsed);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          setCompletionMap(parsed);
+        }
       } catch {
         // Ignore malformed stored data
       }
@@ -164,17 +243,29 @@ export default function Home() {
   }, []);
 
   const selectedDay = days[selectedIndex];
+  const selectedDate = selectedDay.date;
+  const readingWeek = useMemo(() => {
+    const dates = getReadingWeekDates(selectedDate);
+    const first = new Date(`${dates[0]}T00:00:00Z`);
+    const last = new Date(`${dates[6]}T00:00:00Z`);
+    return { dates, range: weekDateRange.formatRange(first, last) };
+  }, [selectedDate]);
   const readings = [
     selectedDay.reading_1,
     selectedDay.reading_2,
     selectedDay.reading_3,
   ].filter(Boolean);
 
-  const completedPassages = completionMap[selectedDay.date] ?? [];
+  const completedPassages = getCompletedPassages(
+    completionMap,
+    selectedDay.date,
+  );
   const currentPassage =
     currentPassageIndex === null ? null : readings[currentPassageIndex];
-  const isSelectedDayComplete =
-    readings.length > 0 && completedPassages.length >= readings.length;
+  const isSelectedDayComplete = isReadingDayComplete(
+    completedPassages,
+    readings.length,
+  );
   const shouldReplayDay =
     hasEnded &&
     isSelectedDayComplete &&
@@ -242,7 +333,7 @@ export default function Home() {
     const totalReadings = readings.length;
 
     setCompletionMap((currentMap) => {
-      const existing = currentMap[date] ?? [];
+      const existing = getCompletedPassages(currentMap, date);
 
       const updateLastCompletedDay = () => {
         setLastCompletedDay((currentLastCompletedDay) => {
@@ -261,7 +352,7 @@ export default function Home() {
       };
 
       if (existing.includes(index)) {
-        if (existing.length >= totalReadings) {
+        if (isReadingDayComplete(existing, totalReadings)) {
           updateLastCompletedDay();
         }
 
@@ -276,7 +367,7 @@ export default function Home() {
 
       window.localStorage.setItem(COMPLETION_KEY, JSON.stringify(nextMap));
 
-      if (nextIndexes.length >= totalReadings) {
+      if (isReadingDayComplete(nextIndexes, totalReadings)) {
         updateLastCompletedDay();
       }
 
@@ -470,6 +561,8 @@ export default function Home() {
       <audio
         ref={audioRef}
         preload="none"
+        data-reading-date={selectedDay.date}
+        data-passage-count={readings.length}
         onCanPlay={() => {
           applyPlaybackRate();
           setIsLoading(false);
@@ -805,6 +898,94 @@ export default function Home() {
             Return to today
           </button>
         </div>
+
+        {streak && (
+          <section
+            aria-labelledby="listening-streak"
+            className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-950 p-4 sm:p-5"
+          >
+            <h2
+              id="listening-streak"
+              className="text-sm font-bold uppercase tracking-wider text-zinc-200"
+            >
+              Listening streak
+            </h2>
+            <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
+              {[
+                { label: "Current streak", value: streak.current },
+                { label: "Longest streak", value: streak.longest },
+                { label: "Days completed", value: streak.total },
+              ].map(({ label, value }) => (
+                <div
+                  key={label}
+                  className="rounded-xl border border-zinc-800 bg-black px-1 py-2"
+                >
+                  <dt className="text-xs text-zinc-400">{label}</dt>
+                  <dd className="text-xl font-bold tabular-nums text-white">{value}</dd>
+                </div>
+              ))}
+            </dl>
+
+            <h3
+              id="reading-week"
+              className="mb-2 mt-4 text-xs font-semibold uppercase tracking-wider text-zinc-400"
+            >
+              {readingWeek.range}
+            </h3>
+            <ul
+              aria-labelledby="reading-week"
+              className="grid grid-cols-7 rounded-xl border border-zinc-800 bg-black px-1 py-2"
+            >
+              {readingWeek.dates.map((date) => {
+                const { finished = 0, total = 0 } =
+                  streak.progressByDate.get(date) ?? {};
+                const completed = total > 0 && finished === total;
+                const partial = !completed && finished > 0;
+                const selected = date === selectedDate;
+                const status = completed
+                  ? "Completed"
+                  : total
+                    ? `${finished} of ${total} passages completed`
+                    : "No reading scheduled";
+                const description = `${formatDisplayDate(date)}: ${status}`;
+
+                return (
+                  <li
+                    key={date}
+                    title={description}
+                    aria-current={selected ? "date" : undefined}
+                    className="min-w-0 text-center text-xs"
+                  >
+                    <span className="sr-only">{description}</span>
+                    <span
+                      aria-hidden="true"
+                      className={`block font-semibold ${selected ? "text-red-400" : "text-zinc-400"}`}
+                    >
+                      {date === today
+                        ? "Today"
+                        : shortWeekday.format(new Date(`${date}T12:00:00Z`))}
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className={`relative mx-auto mt-1.5 flex size-5 items-center justify-center overflow-hidden rounded-full border text-xs leading-none ${
+                        completed
+                          ? "border-emerald-600 bg-emerald-600 text-white"
+                          : partial
+                            ? "border-amber-400"
+                            : "border-zinc-600"
+                      } ${selected ? "ring-1 ring-red-400 ring-offset-2 ring-offset-black" : ""}`}
+                    >
+                      {completed && "\u2713"}
+                      {partial && (
+                        <span className="absolute inset-y-0 left-0 w-1/2 bg-amber-400" />
+                      )}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
 
         <details className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-950 p-5">
           <summary className="cursor-pointer list-none text-sm font-bold uppercase tracking-wider text-zinc-200">
