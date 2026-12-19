@@ -1,11 +1,11 @@
 # Forge Listen
 
-Forge Listen is a lightweight Bible listening web app built for The Forge HQ reading plan. It is designed to reduce friction for busy men by making each day's assigned passages available through a simple, mobile-friendly audio player.
+Forge Listen is a mobile-friendly Bible listening app. The local caretaker schedule includes the 2026 Forge Listening Guide and an unofficial 2027 community continuation.
 
 
 ## Current Features
 
-- Daily readings from the 2026 Forge Listening Guide
+- Daily readings for 2026 and 2027
 - One-tap ESV audio playback
 - Automatic passage-to-passage advancement
 - Playback speed controls from 0.75× to 2×
@@ -130,7 +130,7 @@ app/api/audio/route.ts
 The active reading schedule is located at:
 
 ```text
-data/forge-listening-guide-2026.json
+app/schedule.ts
 ```
 
 ## Production Build
@@ -262,11 +262,7 @@ This helps ensure current Node and Alpine security fixes are incorporated into t
 
 ## Updating the Reading Schedule
 
-The active schedule is loaded from:
-
-```text
-data/forge-listening-guide-2026.json
-```
+[The shared schedule](app/schedule.ts) combines the [2026 Forge Listening Guide](data/forge-listening-guide-2026.json) and the [unofficial 2027 community continuation](data/forge-listening-guide-2027.json) for 730 consecutive dates. The separate draft is retained for comparison. See the [caretaker notes](docs/2027-draft.md) for reading order, verification and rollback.
 
 Each schedule entry follows this general structure:
 
@@ -288,13 +284,13 @@ To prepare a future year:
 1. Create a new schedule JSON file with one entry per reading day.
 2. Confirm that each date uses `YYYY-MM-DD`.
 3. Preserve the existing field names.
-4. Update the schedule import in `app/page.tsx`.
-5. Update the schedule import in `app/api/audio/route.ts`.
-6. Update visible year references and attribution text as needed.
+4. Import the selected JSON in `app/schedule.ts` and append it to `combineGuides`. Keep earlier dates and passage positions intact. Verify the source label for the new year in the header and footer.
+5. Verify dates and passage order against the original and run `node --test tests/guide-2027.mjs tests/rollover.mjs`.
+6. Confirm the player, audio and analytics all recognize the new dates.
 7. Run `npm run build`.
 8. Test the first day, a multi-passage day, and the final day before deployment.
 
-The audio API route uses the same schedule data as an allowlist, so updating only the page import is not sufficient.
+The audio route accepts passages from either year. Analytics requires the passage to match the submitted reading date.
 
 ## How Completion Works
 
@@ -342,7 +338,7 @@ The API key is not intentionally exposed to the browser.
 The audio route currently:
 
 - requires a passage query
-- only accepts passages present in the active Forge reading schedule
+- only accepts passages present in the active reading schedule
 - applies an in-memory per-IP request limit
 - uses reverse-proxy client IP headers for request identification
 - sends the ESV API key only from the server
@@ -448,7 +444,7 @@ A public repository allows others to view, clone, and fork the code. It does not
 
 ## Attribution
 
-Reading schedule sourced from the 2026 Forge Listening Guide.
+The 2026 readings come from the 2026 Forge Listening Guide. The 2027 readings are an unofficial community continuation prepared for local caretaker use.
 
 ESV® Bible audio © 2001 by Crossway, a publishing ministry of Good News Publishers. Used by permission. All rights reserved.
 

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import schedule from "../../../data/forge-listening-guide-2026.json";
+import { days as schedule } from "../../schedule";
 import { createRateLimiter } from "../rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -49,7 +49,7 @@ export async function GET(request: NextRequest) {
   }
   if (!allowedPassages.has(passage)) {
     return NextResponse.json(
-      { error: "That passage is not part of the Forge reading schedule." },
+      { error: "That passage is not part of the active reading schedule." },
       { status: 403 },
     );
   }

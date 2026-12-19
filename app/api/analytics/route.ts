@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import schedule from "../../../data/forge-listening-guide-2026.json";
+import { days as schedule } from "../../schedule";
 import { createRateLimiter } from "../rate-limit";
 
 export const runtime = "nodejs";

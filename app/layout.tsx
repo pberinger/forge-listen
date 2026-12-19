@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Forge Listening Guide",
-  description: "A low-friction Scripture listening companion.",
+  title: "Scripture Listening Guide",
+  description: "The 2026 Forge Listening Guide and an unofficial 2027 community continuation.",
 };
 
 export default function RootLayout({
