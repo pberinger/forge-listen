@@ -14,6 +14,14 @@ export function getReadingWeekDates(date: string) {
   );
 }
 
+export function getCompletedPassages(
+  completionMap: Record<string, number[]>,
+  date: string,
+) {
+  const passages = completionMap[date];
+  return Array.isArray(passages) ? passages : [];
+}
+
 export function countCompletedReadings(
   completedPassages: readonly number[],
   readingCount: number,
@@ -36,30 +44,49 @@ export function isReadingDayComplete(
 export function getListeningStreak(
   completedDates: readonly string[],
   today: string,
+  scheduledDates: Iterable<string>,
 ) {
   const completed = new Set(completedDates);
   let streak = 0;
   let longest = 0;
-  let previousDate: string | undefined;
-
-  for (const date of [...completed].sort()) {
-    streak = previousDate === offsetDate(date, -1) ? streak + 1 : 1;
-    longest = Math.max(longest, streak);
-    previousDate = date;
-  }
-
-  const yesterday = offsetDate(today, -1);
-  let date = completed.has(today) ? today : yesterday;
   let current = 0;
+  let total = 0;
 
-  while (completed.has(date)) {
-    current += 1;
-    date = offsetDate(date, -1);
+  // The guide supplies unique ISO dates in order. Unpublished days are neutral.
+  for (const date of scheduledDates) {
+    const done = completed.has(date);
+    if (done) {
+      total += 1;
+      streak += 1;
+      longest = Math.max(longest, streak);
+    } else {
+      streak = 0;
+    }
+
+    // Today can still be completed. Future readings only affect all-time stats.
+    if (date < today || (date === today && done)) current = streak;
   }
 
+  return { current, longest, total };
+}
+
+export function getListeningProgress(
+  schedule: readonly { date: string; total: number }[],
+  completionMap: Record<string, number[]>,
+  today: string,
+) {
+  const progressByDate = new Map<string, { finished: number; total: number }>();
+  const completedDates: string[] = [];
+  for (const { date, total } of schedule) {
+    const finished = countCompletedReadings(
+      getCompletedPassages(completionMap, date),
+      total,
+    );
+    progressByDate.set(date, { finished, total });
+    if (total > 0 && finished === total) completedDates.push(date);
+  }
   return {
-    current,
-    longest,
-    total: completed.size,
+    ...getListeningStreak(completedDates, today, progressByDate.keys()),
+    progressByDate,
   };
 }

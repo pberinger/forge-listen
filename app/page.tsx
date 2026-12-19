@@ -3,26 +3,14 @@
 import Image from "next/image";
 import { useListeningAnalytics } from "./analytics";
 import { useEffect, useMemo, useRef, useState } from "react";
-import schedule from "../data/forge-listening-guide-2026.json";
+import { days, dayForDate, isForgeGuideDay, type ScheduleDay } from "./schedule";
 import {
-  countCompletedReadings,
-  getListeningStreak,
+  getCompletedPassages,
+  getListeningProgress,
   getReadingWeekDates,
   isReadingDayComplete,
 } from "./listening-streak";
 
-type ScheduleDay = {
-  date: string;
-  week: string;
-  day_of_week: string;
-  reading_1: string;
-  reading_2: string;
-  reading_3: string;
-  display_reading: string;
-  source: string;
-};
-
-const days = schedule as ScheduleDay[];
 const shortWeekday = new Intl.DateTimeFormat("en-US", {
   weekday: "short",
   timeZone: "UTC",
@@ -36,14 +24,6 @@ const weekDateRange = new Intl.DateTimeFormat("en-US", {
 
 function getReadings(day: ScheduleDay) {
   return [day.reading_1, day.reading_2, day.reading_3].filter(Boolean);
-}
-
-function getCompletedPassages(
-  completionMap: Record<string, number[]>,
-  date: string,
-) {
-  const passages = completionMap[date];
-  return Array.isArray(passages) ? passages : [];
 }
 
 const PLAYBACK_RATE_KEY = "forge-playback-rate";
@@ -118,17 +98,29 @@ function PauseIcon({ className = "h-4 w-4" }: { className?: string }) {
   );
 }
 
-export default function Home() {
-  const initialIndex = useMemo(() => {
-    const todayIndex = days.findIndex((entry) => entry.date === localDateKey());
-    return todayIndex >= 0 ? todayIndex : 0;
-  }, []);
+function persistPlayerProgress(
+  date: string,
+  passageIndex: number,
+  time: number,
+) {
+  if (!Number.isFinite(time) || time < 0) return;
 
+  const progress: SavedPlayerProgress = {
+    date,
+    passageIndex,
+    time,
+    updatedAt: Date.now(),
+  };
+
+  window.localStorage.setItem(PLAYER_PROGRESS_KEY, JSON.stringify(progress));
+}
+
+export default function Home() {
   const audioRef = useRef<HTMLAudioElement>(null);
   const lastSavedSecondRef = useRef(-1);
   useListeningAnalytics(audioRef);
 
-  const [selectedIndex, setSelectedIndex] = useState(initialIndex);
+  const [pinnedIndex, setSelectedIndex] = useState<number | null>(null);
   const [currentPassageIndex, setCurrentPassageIndex] = useState<number | null>(
     null,
   );
@@ -161,11 +153,12 @@ export default function Home() {
       );
     }
 
-    refreshToday();
+    const initialFrame = window.requestAnimationFrame(refreshToday);
     window.addEventListener("focus", refreshToday);
     document.addEventListener("visibilitychange", refreshToday);
     return () => {
       window.clearTimeout(midnightTimer);
+      window.cancelAnimationFrame(initialFrame);
       window.removeEventListener("focus", refreshToday);
       document.removeEventListener("visibilitychange", refreshToday);
     };
@@ -174,76 +167,72 @@ export default function Home() {
   const streak = useMemo(() => {
     if (!today) return null;
 
-    const progressByDate = new Map(
-      days.map((day) => {
-        const total = getReadings(day).length;
-        const finished = countCompletedReadings(
-          getCompletedPassages(completionMap, day.date),
-          total,
-        );
-        return [day.date, { finished, total }];
-      }),
+    return getListeningProgress(
+      days.map((day) => ({ date: day.date, total: getReadings(day).length })),
+      completionMap,
+      today,
     );
-    const completedDates = [...progressByDate]
-      .filter(([, { finished, total }]) => total > 0 && finished === total)
-      .map(([date]) => date);
-    return {
-      ...getListeningStreak(completedDates, today),
-      progressByDate,
-    };
   }, [completionMap, today]);
 
   useEffect(() => {
-    const savedRate = window.localStorage.getItem(PLAYBACK_RATE_KEY);
-    if (savedRate) {
-      const parsed = Number(savedRate);
-      if (!Number.isNaN(parsed)) setPlaybackRate(parsed);
-    }
-
-    const savedCompletionMap = window.localStorage.getItem(COMPLETION_KEY);
-    if (savedCompletionMap) {
-      try {
-        const parsed = JSON.parse(savedCompletionMap) as Record<string, number[]>;
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-          setCompletionMap(parsed);
-        }
-      } catch {
-        // Ignore malformed stored data
+    const frame = window.requestAnimationFrame(() => {
+      const savedRate = window.localStorage.getItem(PLAYBACK_RATE_KEY);
+      if (savedRate) {
+        const parsed = Number(savedRate);
+        if (Number.isFinite(parsed) && parsed >= 0.25 && parsed <= 4) setPlaybackRate(parsed);
       }
-    }
 
-    const savedLastCompletedDay = window.localStorage.getItem(
-      LAST_COMPLETED_DAY_KEY,
-    );
-    if (savedLastCompletedDay) setLastCompletedDay(savedLastCompletedDay);
-
-    const savedPlayerProgress = window.localStorage.getItem(PLAYER_PROGRESS_KEY);
-    if (savedPlayerProgress) {
-      try {
-        const parsed = JSON.parse(savedPlayerProgress) as SavedPlayerProgress;
-        const savedDayIndex = days.findIndex(
-          (entry) => entry.date === parsed.date,
-        );
-
-        if (
-          savedDayIndex >= 0 &&
-          Number.isInteger(parsed.passageIndex) &&
-          parsed.passageIndex >= 0 &&
-          Number.isFinite(parsed.time) &&
-          parsed.time >= 0
-        ) {
-          setSelectedIndex(savedDayIndex);
-          setCurrentPassageIndex(parsed.passageIndex);
-          setPendingResume(parsed);
+      const savedCompletionMap = window.localStorage.getItem(COMPLETION_KEY);
+      if (savedCompletionMap) {
+        try {
+          const parsed = JSON.parse(savedCompletionMap) as Record<string, number[]>;
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            setCompletionMap(parsed);
+          }
+        } catch {
+          // Ignore malformed stored data
         }
-      } catch {
-        // Ignore malformed stored data
       }
-    }
+
+      const savedLastCompletedDay = window.localStorage.getItem(
+        LAST_COMPLETED_DAY_KEY,
+      );
+      if (savedLastCompletedDay) setLastCompletedDay(savedLastCompletedDay);
+
+      const savedPlayerProgress = window.localStorage.getItem(PLAYER_PROGRESS_KEY);
+      if (savedPlayerProgress) {
+        try {
+          const parsed = JSON.parse(savedPlayerProgress) as SavedPlayerProgress;
+          const savedDayIndex = days.findIndex(
+            (entry) => entry.date === parsed.date,
+          );
+
+          if (
+            savedDayIndex >= 0 &&
+            Number.isInteger(parsed.passageIndex) &&
+            parsed.passageIndex >= 0 &&
+            parsed.passageIndex < getReadings(days[savedDayIndex]).length &&
+            Number.isFinite(parsed.time) &&
+            parsed.time >= 0
+          ) {
+            setSelectedIndex(savedDayIndex);
+            setCurrentPassageIndex(parsed.passageIndex);
+            setPendingResume(parsed);
+          }
+        } catch {
+          // Ignore malformed stored data
+        }
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, []);
 
+  // Only follow local midnight while browsing today without a playback selection.
+  const calendar = useMemo(() => dayForDate(days, today ?? ""), [today]);
+  const selectedIndex = pinnedIndex ?? calendar.index;
   const selectedDay = days[selectedIndex];
   const selectedDate = selectedDay.date;
+  const isForgeGuide = isForgeGuideDay(selectedDay);
   const readingWeek = useMemo(() => {
     const dates = getReadingWeekDates(selectedDate);
     const first = new Date(`${dates[0]}T00:00:00Z`);
@@ -276,7 +265,7 @@ export default function Home() {
     if (!pendingResume || currentPassageIndex === null) return;
     if (pendingResume.date !== selectedDay.date) return;
 
-    const passage = readings[currentPassageIndex];
+    const passage = getReadings(selectedDay)[currentPassageIndex];
     const audio = audioRef.current;
 
     if (!audio || !passage) {
@@ -294,9 +283,10 @@ export default function Home() {
     setDuration(0);
 
     audio.src = audioUrl(passage);
-    applyPlaybackRate();
+    audio.defaultPlaybackRate = playbackRate;
+    audio.playbackRate = playbackRate;
     audio.load();
-  }, [pendingResume, currentPassageIndex, selectedDay.date]);
+  }, [pendingResume, currentPassageIndex, selectedDay, playbackRate]);
 
   function applyPlaybackRate(rate = playbackRate) {
     const audio = audioRef.current;
@@ -309,23 +299,6 @@ export default function Home() {
   function persistPlaybackRate(rate: number) {
     setPlaybackRate(rate);
     window.localStorage.setItem(PLAYBACK_RATE_KEY, String(rate));
-  }
-
-  function persistPlayerProgress(
-    date: string,
-    passageIndex: number,
-    time: number,
-  ) {
-    if (!Number.isFinite(time) || time < 0) return;
-
-    const progress: SavedPlayerProgress = {
-      date,
-      passageIndex,
-      time,
-      updatedAt: Date.now(),
-    };
-
-    window.localStorage.setItem(PLAYER_PROGRESS_KEY, JSON.stringify(progress));
   }
 
   function markPassageCompleted(index: number) {
@@ -396,9 +369,7 @@ export default function Home() {
 
   function moveDay(amount: number) {
     resetPlayer();
-    setSelectedIndex((current) =>
-      Math.min(Math.max(current + amount, 0), days.length - 1),
-    );
+    setSelectedIndex(Math.min(Math.max(selectedIndex + amount, 0), days.length - 1));
   }
 
   async function startPassage(index: number) {
@@ -408,6 +379,7 @@ export default function Home() {
     if (!audio || !passage) return;
 
     setErrorMessage("");
+    setSelectedIndex(selectedIndex);
     setCurrentPassageIndex(index);
     setPendingResume(null);
     setHasEnded(false);
@@ -632,21 +604,24 @@ export default function Home() {
         }}
       />
 
+      {!today ? <p role="status">Loading readings...</p> : (
       <div className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-lg flex-col">
         <header className="mb-8 text-center">
-          <div className="mx-auto mb-4 flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border border-red-700/50 bg-black shadow-[0_0_30px_rgba(220,38,38,0.18)]">
-            <Image
-              src="/forge-logo.webp"
-              alt="The Forge logo"
-              width={96}
-              height={96}
-              className="object-contain"
-              priority
-            />
-          </div>
+          {isForgeGuide && (
+            <div className="mx-auto mb-4 flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border border-red-700/50 bg-black shadow-[0_0_30px_rgba(220,38,38,0.18)]">
+              <Image
+                src="/forge-logo.webp"
+                alt="The Forge logo"
+                width={96}
+                height={96}
+                className="object-contain"
+                priority
+              />
+            </div>
+          )}
 
           <p className="text-sm font-semibold uppercase tracking-[0.28em] text-red-500">
-            The Forge
+            {isForgeGuide ? "The Forge" : selectedDay.source}
           </p>
           <h1 className="mt-2 text-3xl font-black tracking-tight">
             Listening Guide
@@ -665,6 +640,13 @@ export default function Home() {
             </button>
           )}
         </header>
+
+        {!calendar.available && (
+          <p role="status" className="mb-4 rounded-xl border border-amber-800 p-4 text-sm text-amber-100">
+            No reading is available for {formatDisplayDate(today)} yet.
+            You can still listen to the available readings below.
+          </p>
+        )}
 
         <section className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 shadow-2xl">
           <div className="text-center">
@@ -685,7 +667,7 @@ export default function Home() {
           <div className="my-6 h-px bg-zinc-800" />
 
           <p className="mb-3 text-sm font-semibold uppercase tracking-wider text-zinc-500">
-            Today&apos;s readings
+            {selectedDate === today ? "Today's readings" : "Selected readings"}
           </p>
 
           <div className="space-y-3">
@@ -887,13 +869,13 @@ export default function Home() {
           <button
             type="button"
             onClick={() => {
-              resetPlayer();
-              const todayIndex = days.findIndex(
-                (entry) => entry.date === localDateKey(),
-              );
-              if (todayIndex >= 0) setSelectedIndex(todayIndex);
+              if (!calendar.available) return;
+              if (selectedDate !== today) resetPlayer();
+              else if (currentPassageIndex !== null) return;
+              setSelectedIndex(null);
             }}
-            className="text-sm font-semibold text-red-500 hover:text-red-400"
+            disabled={!calendar.available}
+            className="text-sm font-semibold text-red-500 hover:text-red-400 disabled:hidden"
           >
             Return to today
           </button>
@@ -1001,7 +983,9 @@ export default function Home() {
 
         <footer className="mt-auto space-y-2 pt-10 text-center text-xs text-zinc-600">
           <p>
-            Reading schedule sourced from the 2026 Forge Listening Guide.
+            {isForgeGuide
+              ? "Reading schedule sourced from the 2026 Forge Listening Guide."
+              : selectedDay.source}
           </p>
           <p>
             ESV® Bible audio © 2001 by Crossway, a publishing ministry of Good
@@ -1017,6 +1001,7 @@ export default function Home() {
           </p>
         </footer>
       </div>
+      )}
     </main>
   );
 }
