@@ -4,7 +4,7 @@ import Image from "next/image";
 import { migrate2027Progress } from "./progress-migration";
 import { useListeningAnalytics } from "./analytics";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { days, dayForDate, isForgeGuideDay, type ScheduleDay } from "./schedule";
+import { days, dayForDate, getGuideTheme, isForgeGuideDay, type ScheduleDay } from "./schedule";
 import {
   getCompletedPassages,
   getListeningProgress,
@@ -235,6 +235,7 @@ export default function Home() {
   const selectedDay = days[selectedIndex];
   const selectedDate = selectedDay.date;
   const isForgeGuide = isForgeGuideDay(selectedDay);
+  const guideTheme = getGuideTheme(selectedDay);
   const readingWeek = useMemo(() => {
     const dates = getReadingWeekDates(selectedDate);
     const first = new Date(`${dates[0]}T00:00:00Z`);
@@ -665,6 +666,33 @@ export default function Home() {
             )}
           </div>
 
+          {guideTheme && (
+            <div className="mt-5 rounded-2xl border border-red-900/50 bg-red-950/15 px-4 py-3 text-center">
+              <p className="text-xs font-semibold uppercase tracking-widest text-red-400">
+                2027 · Quarter {guideTheme.quarter}
+              </p>
+              <p className="mt-1 text-lg font-bold text-zinc-100">
+                {guideTheme.title}
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                {guideTheme.subtitle}
+              </p>
+              <div className="mt-3 grid grid-cols-4 gap-1.5" aria-hidden="true">
+                {[1, 2, 3, 4].map((quarter) => (
+                  <div key={quarter} className="space-y-1">
+                    <div className={`h-1.5 rounded-full ${
+                      quarter === guideTheme.quarter ? "bg-red-500" : "bg-zinc-800"
+                    }`} />
+                    <p className={`text-[10px] font-semibold ${
+                      quarter === guideTheme.quarter ? "text-red-300" : "text-zinc-500"
+                    }`}>
+                      Q{quarter}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="my-6 h-px bg-zinc-800" />
 

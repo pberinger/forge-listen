@@ -33,3 +33,19 @@ export function dayForDate(entries: ScheduleDay[], date: string) {
   const next = entries.findIndex(day => day.date > date);
   return { index: next < 0 ? entries.length - 1 : Math.max(next - 1, 0), available: false };
 }
+
+// The 2027 guide's first season includes the final three days of Forge 90.
+const guide2027Themes = [
+  { quarter: 1, title: "Follow the King", subtitle: "The four Gospels through Forge 90" },
+  { quarter: 2, title: "The Story of Israel", subtitle: "Creation, covenant, kingdom, exile and return" },
+  { quarter: 3, title: "Kingdom Living", subtitle: "The New Testament in 90 days" },
+  { quarter: 4, title: "The Promise of a King", subtitle: "The prophets, Advent and Christ’s return" },
+] as const;
+
+export function getGuideTheme(day: ScheduleDay) {
+  if (!day.date.startsWith("2027-") || !isForgeGuideDay(day)) return null;
+  const index = day.date < "2027-04-04" ? 0
+    : day.date < "2027-07-01" ? 1
+    : day.date < "2027-10-01" ? 2 : 3;
+  return guide2027Themes[index];
+}

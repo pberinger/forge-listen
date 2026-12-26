@@ -24,7 +24,7 @@ function load(file, imports = {}, extra = "") {
   return result;
 }
 
-const { days, combineGuides, dayForDate, isForgeGuideDay } = load("schedule", {
+const { days, combineGuides, dayForDate, isForgeGuideDay, getGuideTheme } = load("schedule", {
   "../data/forge-listening-guide-2026.json": historic,
   "../data/forge-listening-guide-2027.json": official,
 });
@@ -242,4 +242,27 @@ test("route allowlists accept active passages and reject mismatched dates offlin
   assert.equal(active.parseEvent({ ...event, passage: "Psalm 1", readingDate: "2028-01-01" }), undefined);
   assert.equal(active.parseEvent({ ...event, passage: "Psalm 19", readingDate: "2027-01-01" }), undefined);
   assert.equal(active.parseEvent({ ...event, passage: "1 Peter 1", readingDate: "2027-01-01" }), undefined);
+});
+
+test("official quarterly themes follow the selected date and the Forge 90 transition", () => {
+  const fixtures = [
+    ["2027-01-01", 1, "Follow the King"],
+    ["2027-03-31", 1, "Follow the King"],
+    ["2027-04-01", 1, "Follow the King"],
+    ["2027-04-03", 1, "Follow the King"],
+    ["2027-04-04", 2, "The Story of Israel"],
+    ["2027-06-30", 2, "The Story of Israel"],
+    ["2027-07-01", 3, "Kingdom Living"],
+    ["2027-09-30", 3, "Kingdom Living"],
+    ["2027-10-01", 4, "The Promise of a King"],
+    ["2027-12-31", 4, "The Promise of a King"],
+  ];
+  for (const [date, quarter, title] of fixtures) {
+    const day = days[dayForDate(days, date).index];
+    const theme = getGuideTheme(day);
+    assert.equal(theme.quarter, quarter);
+    assert.equal(theme.title, title);
+  }
+  assert.equal(getGuideTheme(historic.at(-1)), null);
+  assert.equal(getGuideTheme(draft[0]), null);
 });
