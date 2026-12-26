@@ -275,7 +275,7 @@ Each schedule entry follows this general structure:
   "reading_2": "",
   "reading_3": "",
   "display_reading": "Example Passage",
-  "source": "2026 Forge Listening Guide"
+  "source": "https://www.theforgehq.org/listening-guide/listening-guide-2026"
 }
 ```
 
@@ -284,7 +284,7 @@ To prepare a future year:
 1. Create a new schedule JSON file with one entry per reading day.
 2. Confirm that each date uses `YYYY-MM-DD`.
 3. Preserve the existing field names.
-4. Import the selected JSON in `app/schedule.ts` and append it to `combineGuides`. Keep earlier dates and passage positions intact. Verify the source label for the new year in the header and footer.
+4. Import the selected JSON in `app/schedule.ts` and append it to `combineGuides`. Keep earlier dates and passage positions intact. Update `isForgeGuideDay` and, for themed years, `getGuideTheme`. Verify the source label for the new year in the header and footer.
 5. Verify dates and passage order against the original and run `node --test tests/guide-2027.mjs tests/rollover.mjs`.
 6. Confirm the player, audio and analytics all recognize the new dates.
 7. Run `npm run build`.
@@ -317,6 +317,7 @@ forge-player-progress
 forge-completion-map
 forge-last-completed-day
 forge-playback-rate
+forge-guide-2027-version
 ```
 
 This information is device-local and is not currently synchronized to a server or user account.
