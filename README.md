@@ -1,6 +1,6 @@
 # Forge Listen
 
-Forge Listen is a mobile-friendly Bible listening app. The local caretaker schedule includes the 2026 Forge Listening Guide and an unofficial 2027 community continuation.
+Forge Listen is a mobile-friendly Bible listening app. The schedule includes the official 2026 and 2027 Forge Listening Guides.
 
 
 ## Current Features
@@ -262,7 +262,7 @@ This helps ensure current Node and Alpine security fixes are incorporated into t
 
 ## Updating the Reading Schedule
 
-[The shared schedule](app/schedule.ts) combines the [2026 Forge Listening Guide](data/forge-listening-guide-2026.json) and the [unofficial 2027 community continuation](data/forge-listening-guide-2027.json) for 730 consecutive dates. The separate draft is retained for comparison. See the [caretaker notes](docs/2027-draft.md) for reading order, verification and rollback.
+[The shared schedule](app/schedule.ts) combines the [2026 Forge Listening Guide](data/forge-listening-guide-2026.json) and the [2027 Forge Listening Guide](data/forge-listening-guide-2027.json) for 730 consecutive dates. The separate, superseded draft is retained for comparison. See the [2027 schedule notes](docs/2027-draft.md) for verification and migration.
 
 Each schedule entry follows this general structure:
 
@@ -444,7 +444,7 @@ A public repository allows others to view, clone, and fork the code. It does not
 
 ## Attribution
 
-The 2026 readings come from the 2026 Forge Listening Guide. The 2027 readings are an unofficial community continuation prepared for local caretaker use.
+The 2026 readings come from the 2026 Forge Listening Guide. The 2027 readings come from the official 2027 Forge Listening Guide.
 
 ESV® Bible audio © 2001 by Crossway, a publishing ministry of Good News Publishers. Used by permission. All rights reserved.
 

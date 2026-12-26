@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { migrate2027Progress } from "./progress-migration";
 import { useListeningAnalytics } from "./analytics";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { days, dayForDate, isForgeGuideDay, type ScheduleDay } from "./schedule";
@@ -176,6 +177,7 @@ export default function Home() {
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
+      migrate2027Progress(window.localStorage);
       const savedRate = window.localStorage.getItem(PLAYBACK_RATE_KEY);
       if (savedRate) {
         const parsed = Number(savedRate);
@@ -700,6 +702,11 @@ export default function Home() {
 
                   <div className="min-w-0 flex-1">
                     <span className="block text-lg font-semibold">{reading}</span>
+                    {index === 0 && selectedDay.reading_note && (
+                      <span className="mt-1 block text-xs font-semibold capitalize text-zinc-400">
+                        {selectedDay.reading_note}
+                      </span>
+                    )}
                     <span className="mt-1 block text-xs uppercase tracking-wider text-zinc-500">
                       {isCompleted
                         ? "Completed"
@@ -984,7 +991,7 @@ export default function Home() {
         <footer className="mt-auto space-y-2 pt-10 text-center text-xs text-zinc-600">
           <p>
             {isForgeGuide
-              ? "Reading schedule sourced from the 2026 Forge Listening Guide."
+              ? `Reading schedule sourced from the ${selectedDay.date.slice(0, 4)} Forge Listening Guide.`
               : selectedDay.source}
           </p>
           <p>

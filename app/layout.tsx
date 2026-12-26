@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Scripture Listening Guide",
-  description: "The 2026 Forge Listening Guide and an unofficial 2027 community continuation.",
+  description: "The 2026 and 2027 Forge Listening Guides.",
 };
 
 export default function RootLayout({

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import historic from "../data/forge-listening-guide-2026.json" with { type: "json" };
-import community from "../data/forge-listening-guide-2027.json" with { type: "json" };
+import official from "../data/forge-listening-guide-2027.json" with { type: "json" };
 import draft from "../data/forge-listening-guide-2027.draft.json" with { type: "json" };
 
 // Evaluate local modules with only the supplied imports. No request handlers run.
@@ -26,44 +26,42 @@ function load(file, imports = {}, extra = "") {
 
 const { days, combineGuides, dayForDate, isForgeGuideDay } = load("schedule", {
   "../data/forge-listening-guide-2026.json": historic,
-  "../data/forge-listening-guide-2027.json": community,
+  "../data/forge-listening-guide-2027.json": official,
 });
 const { getListeningProgress, getReadingWeekDates } = load("listening-streak");
 
 const passages = row => [row.reading_1, row.reading_2, row.reading_3].filter(Boolean);
 
-test("both calendars use complete dates, Monday weeks, daily Psalms and matching labels", () => {
-  for (const [rows, year, start] of [[historic, 2026, 1], [community, 2027, 66]]) {
+test("both calendars have 365 consecutive dates and Monday weeks", () => {
+  for (const [rows, year] of [[historic, 2026], [official, 2027]]) {
     assert.equal(rows.length, 365);
     let week = 1;
-    let weekdays = 0;
     for (const [i, row] of rows.entries()) {
       const date = new Date(Date.UTC(year, 0, i + 1));
       if (date.getUTCDay() === 1) week++;
-      assert.deepEqual(Object.keys(row).sort(), Object.keys(historic[0]).sort());
-      assert.ok(Object.values(row).every(value => typeof value === "string"));
       assert.equal(row.date, date.toISOString().slice(0, 10));
-      assert.equal(row.week, String(week), row.date);
+      assert.equal(row.week, String(week));
       assert.equal(row.day_of_week, date.toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" }));
-      const list = passages(row);
-      const psalm = "Psalm " + ((start + i - 1) % 150 + 1);
-      assert.equal(list.pop(), psalm, row.date);
-      assert.ok(list.every(p => !p.startsWith("Psalm")), row.date);
-      if ([0, 6].includes(date.getUTCDay())) assert.equal(list.length, 0);
-      else {
-        weekdays++;
-        assert.ok(list.length > 0);
+      assert.ok(Object.values(row).every(value => typeof value === "string"));
+      assert.ok(row.reading_1);
+      if (year === 2026) {
+        const list = passages(row);
+        const psalm = "Psalm " + (i % 150 + 1);
+        assert.equal(list.pop(), psalm, row.date);
+        assert.ok(list.every(p => !p.startsWith("Psalm")), row.date);
+        if ([0, 6].includes(date.getUTCDay())) assert.equal(list.length, 0);
+        else {
+          assert.ok(list.length > 0);
+        }
+        assert.deepEqual([row.reading_1, row.reading_2, row.reading_3],
+          [...list, psalm, "", ""].slice(0, 3), row.date);
+        assert.equal(row.display_reading, [list.join(", "), psalm].filter(Boolean).join(" & "), row.date);
       }
-      assert.deepEqual([row.reading_1, row.reading_2, row.reading_3],
-        [...list, psalm, "", ""].slice(0, 3), row.date);
-      assert.equal(row.display_reading, [list.join(", "), psalm].filter(Boolean).join(" & "), row.date);
-      if (year === 2027) assert.equal(row.source, "2027 community continuation (unofficial)");
     }
-    assert.equal(weekdays, 261);
   }
 });
 
-// Independent chapter inventory. Derive the omissions from the historical rows.
+// Independent chapter inventory for the historical guide.
 const ot = {
   Genesis: 50, Exodus: 40, Leviticus: 27, Numbers: 36, Deuteronomy: 34,
   Joshua: 24, Judges: 21, Ruth: 4, "1 Samuel": 31, "2 Samuel": 24,
@@ -94,7 +92,7 @@ function expand(book) {
   return Array.from({ length: nt[book] ?? ot[book] }, (_, i) => book + " " + (i + 1));
 }
 
-test("2026 covers whole books and the continuation follows the exact omitted chapter sequence", () => {
+test("2026 still covers the same whole books", () => {
   const seen = new Set();
   const history = [];
   for (const row of historic) {
@@ -109,49 +107,84 @@ test("2026 covers whole books and the continuation follows the exact omitted cha
   }
   assert.deepEqual(history, [...seen].flatMap(expand));
   assert.equal(history.at(-1), "James 5");
-  const omitted = book => !seen.has(book);
-  const books = Object.keys(nt);
-  const split = books.indexOf("1 Peter");
-  const singles = [...books.slice(split), ...books.slice(0, split).filter(omitted)].flatMap(expand);
-  const pairs = Object.keys(ot).filter(omitted).flatMap(expand);
-  assert.equal(singles.length, 109);
-  for (const row of community) {
-    if (["Saturday", "Sunday"].includes(row.day_of_week)) continue;
-    const main = passages(row).slice(0, -1);
-    if (singles.length) assert.deepEqual(main, [singles.shift()], row.date);
-    else {
-      const [a, b] = pairs.splice(0, 2);
-      const space = b.lastIndexOf(" ");
-      const sameBook = a.slice(0, a.lastIndexOf(" ")) === b.slice(0, space);
-      assert.deepEqual(main, sameBook ? [a + "-" + b.slice(space + 1)] : [a, b], row.date);
-    }
+});
+
+test("the official daily main reading and Proverbs assignments match the guide", () => {
+  const counts = Array(32).fill(0);
+  for (const row of official) {
+    assert.equal(row.source, "2027 Forge Listening Guide");
+    assert.equal(row.reading_3, "");
+    assert.equal(row.display_reading, row.reading_1 + " & " + row.reading_2);
+    const [, first, last = first] = row.reading_2.match(/^Proverbs (\d+)(?:-(\d+))?$/);
+    for (let i = +first; i <= +last; i++) counts[i]++;
   }
-  assert.equal(singles.length, 0);
-  assert.equal(pairs.length, 134);
-  assert.equal(pairs[0], "Jeremiah 39");
-});
-
-test("single-chapter books each use one complete explicit verse range", () => {
-  for (const [book, reference] of Object.entries(fullBook)) {
-    const readings = community.flatMap(passages).filter(p => p.startsWith(book + " "));
-    assert.deepEqual(readings, [reference]);
+  assert.deepEqual(counts.slice(1), Array(31).fill(12));
+  const fixtures = [
+    ["2027-01-01", "Psalm 1", "Proverbs 29"],
+    ["2027-01-02", "Psalm 19", "Proverbs 30"],
+    ["2027-01-03", "Psalm 119:1-16", "Proverbs 31"],
+    ["2027-01-04", "Matthew 1", "Proverbs 1"],
+    ["2027-04-03", "John 21", "Proverbs 28", "reread"],
+    ["2027-05-01", "Leviticus 16; Leviticus 19; Leviticus 26", "Proverbs 1"],
+    ["2027-09-09", "Philemon 1:1-25; Hebrews 1", "Proverbs 9"],
+    ["2027-09-20", "1 John 4-5; 2 John 1:1-13", "Proverbs 20"],
+    ["2027-09-21", "3 John 1:1-15; Jude 1:1-25; Revelation 1", "Proverbs 21"],
+    ["2027-09-29", "John 15:1-17", "Proverbs 29", "reflect"],
+    ["2027-09-30", "James 1:19-27", "Proverbs 30-31", "apply"],
+    ["2027-12-31", "Revelation 22", "Proverbs 31"],
+  ];
+  for (const [date, main, wisdom, note] of fixtures) {
+    const row = official.find(day => day.date === date);
+    assert.deepEqual([row.reading_1, row.reading_2, row.reading_note], [main, wisdom, note]);
   }
+  assert.equal(official.filter(row => row.reading_note).length, 3);
 });
 
-test("Forge attribution requires a matching historical year and source", () => {
-  for (const day of days) assert.equal(isForgeGuideDay(day), day.date.startsWith("2026-"));
-  assert.equal(isForgeGuideDay({ ...historic[0], source: community[0].source }), false);
-  assert.equal(isForgeGuideDay({ ...community[0], source: historic[0].source }), false);
+test("Forge attribution requires the matching year and source", () => {
+  for (const day of days) assert.equal(isForgeGuideDay(day), true);
+  assert.equal(isForgeGuideDay({ ...historic[0], source: official[0].source }), false);
+  assert.equal(isForgeGuideDay({ ...official[0], source: historic[0].source }), false);
+  assert.equal(isForgeGuideDay(draft[0]), false);
 });
 
-test("the 730 active rows preserve 2026 and change only the draft source in 2027", () => {
-  for (const row of draft) assert.match(row.source, /^Unofficial draft 2027/);
+test("all historical rows are retained and no draft passage matches the same official date", () => {
   assert.equal(days.length, 730);
-  assert.deepEqual([...days], [...historic, ...community]);
-  assert.deepEqual(community, draft.map(row => ({
-    ...row, source: "2027 community continuation (unofficial)",
-  })));
-  assert.deepEqual([...combineGuides(community, historic)], [...days]);
+  assert.deepEqual([...days], [...historic, ...official]);
+  assert.deepEqual([...combineGuides(official, historic)], [...days]);
+  for (const row of official) {
+    const old = draft.find(day => day.date === row.date);
+    assert.ok(old);
+    assert.ok(passages(row).every(passage => !passages(old).includes(passage)), row.date);
+  }
+});
+
+test("one-time migration removes obsolete draft progress and preserves 2026 and new progress", () => {
+  const { migrate2027Progress } = load("progress-migration", {
+    "./schedule": { days },
+    "./listening-streak": load("listening-streak"),
+  });
+  const historical = { "2026-12-31": [0, 1] };
+  const state = new Map([
+    ["forge-completion-map", JSON.stringify({ ...historical, "2027-01-01": [0, 1] })],
+    ["forge-last-completed-day", "2027-01-01"],
+    ["forge-player-progress", JSON.stringify({ date: "2027-01-02", passageIndex: 0, time: 20 })],
+    ["forge-playback-rate", "1.5"],
+  ]);
+  const storage = { getItem: key => state.get(key) ?? null, setItem: (key, value) => state.set(key, value), removeItem: key => state.delete(key) };
+  migrate2027Progress(storage);
+  assert.deepEqual(JSON.parse(state.get("forge-completion-map")), historical);
+  assert.equal(state.get("forge-last-completed-day"), "2026-12-31");
+  assert.equal(state.has("forge-player-progress"), false);
+  assert.equal(state.get("forge-playback-rate"), "1.5");
+  state.set("forge-completion-map", JSON.stringify({ ...historical, "2027-01-01": [0] }));
+  state.set("forge-player-progress", JSON.stringify({ date: "2027-01-01", passageIndex: 1, time: 10 }));
+  const before = [...state];
+  migrate2027Progress(storage);
+  assert.deepEqual([...state], before);
+  state.delete("forge-guide-2027-version");
+  state.set("forge-player-progress", JSON.stringify({ date: "2026-12-31", passageIndex: 0, time: 20 }));
+  migrate2027Progress(storage);
+  assert.equal(JSON.parse(state.get("forge-player-progress")).date, "2026-12-31");
 });
 
 test("the active schedule rolls over and retains historical passage positions", () => {
@@ -167,7 +200,7 @@ test("the active schedule rolls over and retains historical passage positions", 
   assert.equal(passages(day)[saved.passageIndex], "Ruth 1");
 });
 
-test("synthetic completion carries into 2027 and respects split books and weekends", () => {
+test("synthetic completion carries into 2027 and respects the official two-part days", () => {
   const schedule = days.map(row => ({ date: row.date, total: passages(row).length }));
   const saved = { "2026-12-30": [0, 1], "2026-12-31": [0, 1] };
   const before = structuredClone(saved);
@@ -175,9 +208,9 @@ test("synthetic completion carries into 2027 and respects split books and weeken
   assert.equal(getListeningProgress(schedule, saved, "2027-01-02").current, 0);
   const updated = { ...saved, "2027-01-01": [0, 1], "2027-01-02": [0], "2027-06-22": [0, 1] };
   const result = getListeningProgress(schedule, updated, "2027-01-02");
-  assert.equal(result.current, 4);
+  assert.equal(result.current, 3);
   assert.equal(result.total, 4);
-  assert.equal(result.progressByDate.get("2027-06-22").total, 3);
+  assert.equal(result.progressByDate.get("2027-06-22").total, 2);
   assert.deepEqual(saved, before);
 });
 
@@ -203,15 +236,10 @@ test("route allowlists accept active passages and reject mismatched dates offlin
       if (row.date.startsWith("2027")) assert.equal(previous.parseEvent(input), undefined);
     }
   }
-  assert.equal(previous.allowedPassages.has("1 Peter 1"), false);
-  assert.ok(previous.allowedPassages.has("Psalm 66"));
-  assert.equal(previous.parseEvent({ ...event, passage: "Psalm 66", readingDate: "2027-01-01" }), undefined);
-  for (const [book, reference] of Object.entries(fullBook)) {
-    assert.ok(active.allowedPassages.has(reference));
-    assert.equal(active.allowedPassages.has(book + " 1"), false);
-  }
+  assert.ok(active.allowedPassages.has("Leviticus 16; Leviticus 19; Leviticus 26"));
+  assert.ok(active.allowedPassages.has("3 John 1:1-15; Jude 1:1-25; Revelation 1"));
   assert.deepEqual([...active.allowedPassages].sort(), [...new Set(days.flatMap(passages))].sort());
-  assert.equal(active.allowedPassages.has("Jeremiah 39"), false);
-  assert.equal(active.parseEvent({ ...event, passage: "Psalm 131", readingDate: "2028-01-01" }), undefined);
-  assert.equal(active.parseEvent({ ...event, passage: "1 Peter 1", readingDate: "2027-01-02" }), undefined);
+  assert.equal(active.parseEvent({ ...event, passage: "Psalm 1", readingDate: "2028-01-01" }), undefined);
+  assert.equal(active.parseEvent({ ...event, passage: "Psalm 19", readingDate: "2027-01-01" }), undefined);
+  assert.equal(active.parseEvent({ ...event, passage: "1 Peter 1", readingDate: "2027-01-01" }), undefined);
 });

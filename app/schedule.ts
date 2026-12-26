@@ -1,7 +1,7 @@
 import guide2026 from "../data/forge-listening-guide-2026.json";
-import community2027 from "../data/forge-listening-guide-2027.json";
+import guide2027 from "../data/forge-listening-guide-2027.json";
 
-export type ScheduleDay = (typeof guide2026)[number];
+export type ScheduleDay = (typeof guide2026)[number] & { reading_note?: string };
 
 export function combineGuides(...guides: ScheduleDay[][]) {
   const entries = guides.flat().sort((a, b) => a.date.localeCompare(b.date));
@@ -18,12 +18,13 @@ export function combineGuides(...guides: ScheduleDay[][]) {
 }
 
 // Keep historical dates and passage order intact. The separate draft stays offline.
-export const days = combineGuides(guide2026, community2027);
+export const days = combineGuides(guide2026, guide2027);
 
 // Only display Forge attribution for a known source and its matching calendar.
 export function isForgeGuideDay(day: ScheduleDay) {
-  return day.date.startsWith("2026-") &&
-    day.source === "https://www.theforgehq.org/listening-guide/listening-guide-2026";
+  return (day.date.startsWith("2026-") &&
+    day.source === "https://www.theforgehq.org/listening-guide/listening-guide-2026") ||
+    (day.date.startsWith("2027-") && day.source === "2027 Forge Listening Guide");
 }
 
 export function dayForDate(entries: ScheduleDay[], date: string) {
