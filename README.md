@@ -1,6 +1,6 @@
 # Forge Listen
 
-Forge Listen is a mobile-friendly Bible listening app. The local caretaker schedule includes the 2026 Forge Listening Guide and an unofficial 2027 community continuation.
+Forge Listen is a mobile-friendly Bible listening app. The schedule includes the official 2026 and 2027 Forge Listening Guides.
 
 
 ## Current Features
@@ -262,7 +262,7 @@ This helps ensure current Node and Alpine security fixes are incorporated into t
 
 ## Updating the Reading Schedule
 
-[The shared schedule](app/schedule.ts) combines the [2026 Forge Listening Guide](data/forge-listening-guide-2026.json) and the [unofficial 2027 community continuation](data/forge-listening-guide-2027.json) for 730 consecutive dates. The separate draft is retained for comparison. See the [caretaker notes](docs/2027-draft.md) for reading order, verification and rollback.
+[The shared schedule](app/schedule.ts) combines the [2026 Forge Listening Guide](data/forge-listening-guide-2026.json) and the [2027 Forge Listening Guide](data/forge-listening-guide-2027.json) for 730 consecutive dates. The separate, superseded draft is retained for comparison. See the [2027 schedule notes](docs/2027-draft.md) for verification and migration.
 
 Each schedule entry follows this general structure:
 
@@ -275,7 +275,7 @@ Each schedule entry follows this general structure:
   "reading_2": "",
   "reading_3": "",
   "display_reading": "Example Passage",
-  "source": "2026 Forge Listening Guide"
+  "source": "https://www.theforgehq.org/listening-guide/listening-guide-2026"
 }
 ```
 
@@ -284,7 +284,7 @@ To prepare a future year:
 1. Create a new schedule JSON file with one entry per reading day.
 2. Confirm that each date uses `YYYY-MM-DD`.
 3. Preserve the existing field names.
-4. Import the selected JSON in `app/schedule.ts` and append it to `combineGuides`. Keep earlier dates and passage positions intact. Verify the source label for the new year in the header and footer.
+4. Import the selected JSON in `app/schedule.ts` and append it to `combineGuides`. Keep earlier dates and passage positions intact. Update `isForgeGuideDay` and, for themed years, `getGuideTheme`. Verify the source label for the new year in the header and footer.
 5. Verify dates and passage order against the original and run `node --test tests/guide-2027.mjs tests/rollover.mjs`.
 6. Confirm the player, audio and analytics all recognize the new dates.
 7. Run `npm run build`.
@@ -317,6 +317,7 @@ forge-player-progress
 forge-completion-map
 forge-last-completed-day
 forge-playback-rate
+forge-guide-2027-version
 ```
 
 This information is device-local and is not currently synchronized to a server or user account.
@@ -444,7 +445,7 @@ A public repository allows others to view, clone, and fork the code. It does not
 
 ## Attribution
 
-The 2026 readings come from the 2026 Forge Listening Guide. The 2027 readings are an unofficial community continuation prepared for local caretaker use.
+The 2026 readings come from the 2026 Forge Listening Guide. The 2027 readings come from the official 2027 Forge Listening Guide.
 
 ESV® Bible audio © 2001 by Crossway, a publishing ministry of Good News Publishers. Used by permission. All rights reserved.
 

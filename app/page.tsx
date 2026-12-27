@@ -1,9 +1,10 @@
 "use client";
 
 import Image from "next/image";
+import { migrate2027Progress } from "./progress-migration";
 import { useListeningAnalytics } from "./analytics";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { days, dayForDate, isForgeGuideDay, type ScheduleDay } from "./schedule";
+import { days, dayForDate, getGuideTheme, isForgeGuideDay, type ScheduleDay } from "./schedule";
 import {
   getCompletedPassages,
   getListeningProgress,
@@ -116,6 +117,7 @@ function persistPlayerProgress(
 }
 
 export default function Home() {
+  const playAttempt = useRef(0);
   const audioRef = useRef<HTMLAudioElement>(null);
   const lastSavedSecondRef = useRef(-1);
   useListeningAnalytics(audioRef);
@@ -132,7 +134,7 @@ export default function Home() {
   const [duration, setDuration] = useState(0);
   const [hasEnded, setHasEnded] = useState(false);
   const [pendingResume, setPendingResume] =
-    useState<SavedPlayerProgress | null>(null);
+    useState<Omit<SavedPlayerProgress, "updatedAt"> | null>(null);
   const [completionMap, setCompletionMap] = useState<Record<string, number[]>>(
     {},
   );
@@ -176,6 +178,7 @@ export default function Home() {
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
+      migrate2027Progress(window.localStorage);
       const savedRate = window.localStorage.getItem(PLAYBACK_RATE_KEY);
       if (savedRate) {
         const parsed = Number(savedRate);
@@ -233,6 +236,7 @@ export default function Home() {
   const selectedDay = days[selectedIndex];
   const selectedDate = selectedDay.date;
   const isForgeGuide = isForgeGuideDay(selectedDay);
+  const guideTheme = getGuideTheme(selectedDay);
   const readingWeek = useMemo(() => {
     const dates = getReadingWeekDates(selectedDate);
     const first = new Date(`${dates[0]}T00:00:00Z`);
@@ -275,18 +279,25 @@ export default function Home() {
       return;
     }
 
+    // A retry already loaded this source in the button event.
+    if (audio.getAttribute("src") === audioUrl(passage)) return;
     setErrorMessage("");
     setHasEnded(false);
     setIsPlaying(false);
-    setIsLoading(true);
-    setCurrentTime(0);
+    playAttempt.current++;
+    setIsLoading(false);
+    setCurrentTime(pendingResume.time);
     setDuration(0);
-
     audio.src = audioUrl(passage);
+    audio.load();
+  }, [pendingResume, currentPassageIndex, selectedDay]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
     audio.defaultPlaybackRate = playbackRate;
     audio.playbackRate = playbackRate;
-    audio.load();
-  }, [pendingResume, currentPassageIndex, selectedDay, playbackRate]);
+  }, [playbackRate]);
 
   function applyPlaybackRate(rate = playbackRate) {
     const audio = audioRef.current;
@@ -349,6 +360,7 @@ export default function Home() {
   }
 
   function resetPlayer() {
+    playAttempt.current++;
     const audio = audioRef.current;
 
     if (audio) {
@@ -378,6 +390,7 @@ export default function Home() {
 
     if (!audio || !passage) return;
 
+    const attempt = ++playAttempt.current;
     setErrorMessage("");
     setSelectedIndex(selectedIndex);
     setCurrentPassageIndex(index);
@@ -397,8 +410,15 @@ export default function Home() {
     try {
       applyPlaybackRate();
       await audio.play();
+      if (attempt !== playAttempt.current) return;
       setIsPlaying(true);
     } catch (error) {
+      if (attempt !== playAttempt.current) return;
+      if (error instanceof DOMException && error.name === "AbortError") {
+        setIsLoading(false);
+        setIsPlaying(false);
+        return;
+      }
       console.error("Audio playback could not start", error);
       setIsPlaying(false);
       setIsLoading(false);
@@ -427,17 +447,36 @@ export default function Home() {
       return;
     }
 
-    if (audio.paused) {
+    const attempt = ++playAttempt.current;
+    if (audio.error || audio.paused) {
       try {
+        setErrorMessage("");
+        if (audio.error) {
+          const time = pendingResume?.time ?? currentTime;
+          setPendingResume({ date: selectedDay.date, passageIndex: currentPassageIndex, time });
+          setIsLoading(true);
+          audio.src = audioUrl(readings[currentPassageIndex]);
+          audio.load();
+        }
         applyPlaybackRate();
         await audio.play();
+        if (attempt !== playAttempt.current) return;
         setIsPlaying(true);
       } catch (error) {
+        if (attempt !== playAttempt.current) return;
+        if (error instanceof DOMException && error.name === "AbortError") {
+          setIsLoading(false);
+          setIsPlaying(false);
+          return;
+        }
+        setIsLoading(false);
+        setIsPlaying(false);
         console.error("Audio playback could not resume", error);
         setErrorMessage("Audio could not resume. Please try again.");
       }
     } else {
       audio.pause();
+      setIsLoading(false);
       setIsPlaying(false);
     }
   }
@@ -575,7 +614,7 @@ export default function Home() {
         }}
         onTimeUpdate={() => {
           const audio = audioRef.current;
-          if (!audio) return;
+          if (!audio || pendingResume || audio.error) return;
 
           const nextTime = audio.currentTime || 0;
           setCurrentTime(nextTime);
@@ -663,6 +702,33 @@ export default function Home() {
             )}
           </div>
 
+          {guideTheme && (
+            <div className="mt-5 rounded-2xl border border-red-900/50 bg-red-950/15 px-4 py-3 text-center">
+              <p className="text-xs font-semibold uppercase tracking-widest text-red-400">
+                2027 · Quarter {guideTheme.quarter}
+              </p>
+              <p className="mt-1 text-lg font-bold text-zinc-100">
+                {guideTheme.title}
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                {guideTheme.subtitle}
+              </p>
+              <div className="mt-3 grid grid-cols-4 gap-1.5" aria-hidden="true">
+                {[1, 2, 3, 4].map((quarter) => (
+                  <div key={quarter} className="space-y-1">
+                    <div className={`h-1.5 rounded-full ${
+                      quarter === guideTheme.quarter ? "bg-red-500" : "bg-zinc-800"
+                    }`} />
+                    <p className={`text-[10px] font-semibold ${
+                      quarter === guideTheme.quarter ? "text-red-300" : "text-zinc-500"
+                    }`}>
+                      Q{quarter}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="my-6 h-px bg-zinc-800" />
 
@@ -700,6 +766,11 @@ export default function Home() {
 
                   <div className="min-w-0 flex-1">
                     <span className="block text-lg font-semibold">{reading}</span>
+                    {index === 0 && selectedDay.reading_note && (
+                      <span className="mt-1 block text-xs font-semibold capitalize text-zinc-400">
+                        {selectedDay.reading_note}
+                      </span>
+                    )}
                     <span className="mt-1 block text-xs uppercase tracking-wider text-zinc-500">
                       {isCompleted
                         ? "Completed"
@@ -718,7 +789,7 @@ export default function Home() {
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-                    {isLoading ? "Loading ESV audio" : "Now playing"}
+                    {isLoading ? "Loading ESV audio" : isPlaying ? "Now playing" : hasEnded ? "Finished" : "Ready to resume"}
                   </p>
                   <p className="mt-1 text-lg font-bold">{currentPassage}</p>
                 </div>
@@ -770,7 +841,7 @@ export default function Home() {
             </div>
           )}
 
-          <div className="mt-6 grid grid-cols-[1fr_1.15fr_1fr] gap-2">
+          <div className="mt-6 grid grid-cols-2 gap-2 min-[480px]:grid-cols-[1fr_1.15fr_1fr]">
             <button
               type="button"
               onClick={playPreviousPassage}
@@ -783,7 +854,7 @@ export default function Home() {
             <button
               type="button"
               onClick={togglePlayback}
-              className="min-w-0 rounded-xl bg-red-600 px-2 py-3 text-xs font-black uppercase transition hover:bg-red-500 active:scale-[0.99] sm:px-4 sm:text-sm sm:tracking-wide"
+              className="col-span-2 row-start-1 min-[480px]:col-span-1 min-[480px]:row-auto min-w-0 rounded-xl bg-red-600 px-2 py-3 text-xs font-black uppercase transition hover:bg-red-500 active:scale-[0.99] sm:px-4 sm:text-sm sm:tracking-wide"
             >
               {isLoading ? (
                 "Loading..."
@@ -984,7 +1055,7 @@ export default function Home() {
         <footer className="mt-auto space-y-2 pt-10 text-center text-xs text-zinc-600">
           <p>
             {isForgeGuide
-              ? "Reading schedule sourced from the 2026 Forge Listening Guide."
+              ? `Reading schedule sourced from the ${selectedDay.date.slice(0, 4)} Forge Listening Guide.`
               : selectedDay.source}
           </p>
           <p>
